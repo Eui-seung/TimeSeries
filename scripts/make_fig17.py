@@ -87,7 +87,7 @@ for i in range(n):
         v = M[i, j]
         t = np.clip((v - vmin) / (vmax - vmin), 0, 1)
         axR.add_patch(Rectangle((j, i), 1, 1, fc=cmap(0.08 + 0.82 * t), ec='white', lw=0.8))
-        axR.text(j + 0.5, i + 0.5, (f'{v:.1f}'.replace('-0.0', '0.0')), fontsize=10.5, ha='center', va='center',
+        axR.text(j + 0.5, i + 0.5, (f'{v:.2f}'.replace('-0.00', '0.00')), fontsize=10, ha='center', va='center',
                  color='white' if t > 0.55 else '#222')
 for i in range(n):
     for j in range(3):

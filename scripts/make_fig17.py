@@ -3,7 +3,6 @@
 벤다이어그램의 원·영역·역 이름 배치는 legacy/scripts/step6_figures.py의 fig4()와 같은 값을 씀(크기만 줄임).
 입력: station_type.csv (요인점수·유형, 저장소 밖 ../프로젝트/data/processed/, 다른 위치면 환경변수 STATION_TYPE_CSV).
 실행: python scripts/make_fig17.py  (저장소 루트에서, macOS의 AppleGothic 필요)
-다른 판: make_fig17_six_stations.py(fig17_six_stations.png), make_fig17_old.py(fig17_old.png), make_fig17b_all53.py(fig17b).
 """
 import os
 import numpy as np

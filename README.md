@@ -16,7 +16,7 @@
 | 04 | `04_event_baseline.ipynb` | 이벤트 기준선, 충격·회복 계산, placebo (단일 / 복합 / 민감도) | 완료 |
 | 04b | `04b_event_baseline_53.ipynb` | 04번과 같은 이벤트 기준선·충격·회복을 분류된 53개 역에 적용 (역별 가림·계단 더미 반영, placebo 포함, k × m 민감도, 결과는 `results/*_53.csv`) | 완료 |
 | 04c | `04c_station_analysis_53.ipynb` | 53개 역 역별 결과표, 요인점수 회귀(WLS, HC3), 기존 9개 역 확인, 그림 2개 (`fig15`, `fig16`). 표와 그림만 있고 해석은 없음 | 완료 |
-| 04d | `04d_regression_check_53.ipynb` | 04c 회귀의 검증: 상업·여가 상위 5개 역, leave-one-out, Cook's distance, 기준선 구간 폭 통제, 점수와 구간 폭의 상관 (`results/*_53_check.csv`). 표만 있고 해석은 없음 | 완료 |
+| 04d | `04d_regression_check_53.ipynb` | 04c 회귀의 검증: 고용 점수·상업·여가 점수 상위 5개 역, leave-one-out, Cook's distance, 기준선 구간 폭 통제, 고용·상업·여가 점수와 구간 폭의 상관 (`results/*_53_check.csv`). 표만 있고 해석은 없음 | 완료 |
 | 05 | `05_model_compare.ipynb` | 단순 SARIMA(Naive) → N → A/B 단계별 비교 (하루 앞 롤링, 365일 한 번에) | 완료 |
 | 06 | `06_figures_ppt.ipynb` | 발표용 그림 14개 (`figures/ppt/`, 슬라이드·메시지는 `figures/ppt/README.md`) | 완료 |
 | 07 | `07_test_2025.ipynb` | 2025년 test 평가 (재학습 → 하루 앞·365일 예측, 2024와 비교, 2025 이벤트 기준선; **한 번만 실행**) | 완료 |

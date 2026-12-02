@@ -1,4 +1,4 @@
-"""fig17_discrete_to_continuous.png: 발표용 (53개 역). 왼쪽 Before = 벤다이어그램(혼합형 영역에 빗금), 오른쪽 After = 역 × 점수 3줄 원 그림.
+"""fig17_discrete_to_continuous.png: 발표용 (53개 역). 왼쪽 Before = 벤다이어그램(혼합형 영역에 빗금), 오른쪽 After = 53개 역을 세로로 나열하고 점수 3열 가로 막대(0~7).
 
 벤다이어그램의 원·영역·역 이름 배치는 legacy/scripts/step6_figures.py의 fig4()와 같은 값을 씀(크기만 줄임).
 입력: station_type.csv (요인점수·유형, 저장소 밖 ../프로젝트/data/processed/, 다른 위치면 환경변수 STATION_TYPE_CSV).
@@ -37,14 +37,14 @@ assert n_mixed == 21
 S = st.set_index('station')
 
 # ---------- 인치 좌표 (왼쪽 위 원점, 1단위 = 1인치) ----------
-W, H = 13.33, 7.5
+W, H = 13.33, 10.9
 fig = plt.figure(figsize=(W, H))
 ax = fig.add_axes([0, 0, 1, 1])
 ax.set_xlim(0, W); ax.set_ylim(H, 0); ax.axis('off')
 
 # ---------- 왼쪽: Before (벤다이어그램, fig4()와 같은 지오메트리) ----------
 U = 0.463                                   # 벤다이어그램 1단위 = 0.463인치
-CX, TOP = 2.68, 1.6                         # 벤다이어그램 x=0의 위치, y=4.95(위 끝)의 위치
+CX, TOP = 2.68, 2.8                         # 벤다이어그램 x=0의 위치, y=4.95(위 끝)의 위치
 VX = lambda x: CX + U * np.asarray(x)
 VY = lambda y: TOP + U * (4.95 - np.asarray(y))
 r = 3.4
@@ -83,68 +83,51 @@ ax.add_patch(Rectangle((sx, sy - 0.1), 0.3, 0.2, fc='none', ec='#c3c5ca', hatch=
 ax.text(sx + 0.38, sy, f'excluded before\n(mixed, {n_mixed})', fontsize=11, color=GRAY, va='center', ha='left', linespacing=1.2)
 
 # ---------- 가운데: 작은 화살표 ----------
-ax.annotate('', xy=(5.62, 3.4), xytext=(5.3, 3.4), arrowprops=dict(arrowstyle='simple,head_width=1.0,head_length=0.8,tail_width=0.45', fc='#333333', ec='none'), zorder=5)
+ax.annotate('', xy=(5.62, 5.3), xytext=(5.3, 5.3), arrowprops=dict(arrowstyle='simple,head_width=1.0,head_length=0.8,tail_width=0.45', fc='#333333', ec='none'), zorder=5)
 
-# ---------- 오른쪽: After (53개 역 × 3줄) ----------
+# ---------- 오른쪽: After (53개 역을 세로로 한 줄씩, 점수 3열 가로 막대) ----------
 sing = {k: S.loc[reg[k]].sort_values(SC[k], ascending=False).index.tolist() for k in 'ERC'}     # 단일형은 해당 점수 내림차순
 order = sing['E'] + sing['R'] + sing['C'] + reg['CE'] + reg['CR'] + reg['RE'] + reg['ALL']        # 혼합형은 영역별(이름순)
 groups = [('Employment-only', len(sing['E'])), ('Residential-only', len(sing['R'])), ('Commercial-only', len(sing['C'])), ('Mixed', n_mixed)]
 assert len(order) == 53
-GX0, GX1 = 5.85, 13.2
-P = (GX1 - GX0) / 53                         # 열 간격 (약 0.139인치)
-xs = GX0 + P * (np.arange(53) + 0.5)
-ROWY = {'E': 2.3, 'R': 3.0, 'C': 3.7}     # 원이 놓이는 줄
-DIA = 0.15                                   # 점수 1일 때 지름(인치). 원 면적이 점수에 비례: 지름 = DIA * sqrt(점수)
+PITCH, GAP = 0.14, 0.12                       # 줄 간격, 그룹 사이 간격(인치)
+Y0 = 1.8
+X_GRP, X_NAME = 5.85, 7.75
+X_BAR = [9.0, 10.4, 11.8]                     # 세 열의 0 위치
+UNIT = 0.18                                   # 점수 1당 인치: 축 0~7 = 1.26인치, 세 열 같음
+BH = 0.095
 
-ax.text((GX0 + GX1) / 2 + 0.1, 0.45, 'After: three scores for all 53 stations', fontsize=18, ha='center', va='center')
 ax.text(CX, 0.45, 'Before: one label per station', fontsize=18, ha='center', va='center')
+ax.text((X_GRP + 13.2) / 2, 0.45, 'After: three scores for all 53 stations', fontsize=18, ha='center', va='center')
+for x0, k, lab in zip(X_BAR, 'ERC', ['Employment', 'Residential', 'Commercial\n& Leisure']):
+    ax.text(x0 + 3.5 * UNIT, 1.3, lab, fontsize=13, color=COL[k], ha='center', va='center', linespacing=1.1)
 
-# 그룹 이름 + 괄호선 + 세로 구분선
-start = 0
+y = Y0
+i = 0
 for gi, (gname, n) in enumerate(groups):
-    x0, x1 = GX0 + P * start, GX0 + P * (start + n)
-    ax.plot([x0 + 0.03, x1 - 0.03], [1.68, 1.68], color='#b5b8be', lw=1.2)
-    tx = (x0 + x1) / 2 + (0.4 if gname == 'Commercial-only' else 0)
-    ax.text(tx, 1.58, f'{gname}\n({n})', fontsize=13, ha='center', va='bottom', color=INK, linespacing=1.15)
     if gi:
-        ax.plot([x0, x0], [1.78, 4.05], color='#dcdde0', lw=0.9, zorder=0)
-    start += n
+        ax.plot([X_GRP, 13.2], [y - GAP / 2 - 0.0, y - GAP / 2], color='#b5b8be', lw=1.0)   # 그룹 사이 얇은 가로선
+    ytop = y
+    for s_ in order[i:i + n]:
+        ax.text(X_NAME, y, s_, fontsize=9, ha='left', va='center', color=INK)
+        for x0, k in zip(X_BAR, 'ERC'):
+            v = float(S.loc[s_, SC[k]])
+            if v <= 0:
+                continue                                              # 음수는 0으로: 막대 없음
+            on = v >= 1
+            ax.add_patch(Rectangle((x0, y - BH / 2), min(v, 7) * UNIT, BH, fc=COL[k] if on else LIGHT, ec='none', zorder=2))
+            if on:
+                ax.text(x0 + min(v, 7) * UNIT + 0.05, y, f'{v:.1f}', fontsize=9, ha='left', va='center', color=INK)
+        y += PITCH
+    ax.text(X_GRP, (ytop + y - PITCH) / 2, f'{gname} ({n})', fontsize=12, ha='left', va='center', color=INK)
+    i += n
+    y += GAP
+ybot = y - GAP
+for x0 in X_BAR:
+    ax.plot([x0, x0], [Y0 - 0.08, ybot + 0.02 - PITCH * 0], color='#d5d7da', lw=0.8, zorder=1)   # 0 위치 기준선
 
-for k in 'ERC':
-    ax.text(GX0, ROWY[k] - 0.38, NAME[k], fontsize=14, color=COL[k], ha='left', va='center')
-    for x, s in zip(xs, order):
-        v = float(S.loc[s, SC[k]])
-        if v <= 0:
-            continue                                                  # 음수는 0으로: 원 없음
-        d = DIA * np.sqrt(v)
-        ax.add_patch(Circle((x, ROWY[k]), d / 2, fc=COL[k] if v >= 1 else LIGHT, ec='none', zorder=2))
-# 역 이름: 열 간격(0.139인치)이 10pt 글자 폭과 같아 붙으므로 두 단으로 엇갈려 배치. 아래 단(홀수 번째)에는 가는 안내선.
-NY0, GLYPH = 4.15, 0.139                      # 위 단의 시작 y, 글자 하나의 세로 길이(인치, 10pt)
-ext = [GLYPH * len(s) for s in order]
-bottom = 0
-for i, (x, s) in enumerate(zip(xs, order)):
-    if i % 2 == 0:
-        y = NY0
-    else:
-        nb = [ext[j] for j in (i - 1, i + 1) if 0 <= j < 53]
-        y = NY0 + max(nb) + 0.12
-        ax.plot([x, x], [NY0 - 0.12, y - 0.03], color='#c9cbd0', lw=0.7, zorder=0)
-    ax.text(x, y, s, rotation=90, ha='center', va='top', fontsize=10, color=INK)
-    bottom = max(bottom, y + ext[i])
-print('이름 아래 끝(인치):', round(bottom, 2))
-
-# 원 크기 범례와 색 규칙
-ly = max(6.3, bottom + 0.3)
-ax.text(GX0, ly, 'Circle area = score:', fontsize=14, va='center', ha='left')
-lx = GX0 + 1.95
-for v in (1, 3, 6):
-    d = DIA * np.sqrt(v)
-    ax.add_patch(Circle((lx, ly), d / 2, fc='#9a9ca3', ec='none'))
-    ax.text(lx + d / 2 + 0.08, ly, str(v), fontsize=14, va='center', ha='left')
-    lx += d / 2 + 0.55
-ax.text(lx + 0.35, ly, 'colored = score ≥ 1', fontsize=14, va='center', ha='left')
-
-ax.text(W / 2, 7.1, 'Mixed stations are no longer dropped: all 53 stations enter with their three scores.', fontsize=16, ha='center', va='center')
+ax.text(X_BAR[0], ybot + 0.32, 'colored = score \u2265 1', fontsize=14, va='center', ha='left')
+ax.text(W / 2, H - 0.35, 'Mixed stations are no longer dropped: all 53 stations enter with their three scores.', fontsize=16, ha='center', va='center')
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 fig.savefig(OUT, dpi=200, facecolor='white')

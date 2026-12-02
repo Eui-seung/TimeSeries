@@ -119,7 +119,13 @@ for gi, (gname, n) in enumerate(groups):
             if on:
                 ax.text(x0 + min(v, 7) * UNIT + 0.05, y, f'{v:.1f}', fontsize=9, ha='left', va='center', color=INK)
         y += PITCH
-    ax.text(X_GRP, (ytop + y - PITCH) / 2, f'{gname} ({n})', fontsize=12, ha='left', va='center', color=INK)
+    ymid = (ytop + y - PITCH) / 2
+    if gname == 'Mixed':                                              # 이전에 제외됐던 혼합형: 옅은 회색 배경 띠와 작은 설명
+        ax.add_patch(Rectangle((X_GRP - 0.05, ytop - PITCH / 2), 13.25 - X_GRP + 0.05, y - ytop, fc='#eef0f2', ec='none', zorder=0))
+        ax.text(X_GRP, ymid - 0.12, f'{gname} ({n})', fontsize=12, ha='left', va='center', color=INK)
+        ax.text(X_GRP, ymid + 0.14, 'previously excluded', fontsize=10.5, ha='left', va='center', color=GRAY)
+    else:
+        ax.text(X_GRP, ymid, f'{gname} ({n})', fontsize=12, ha='left', va='center', color=INK)
     i += n
     y += GAP
 ybot = y - GAP

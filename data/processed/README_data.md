@@ -3,6 +3,7 @@
 ## 저장소에 포함된 파일 / 포함되지 않은 파일
 **포함된 파일**
 - `data/processed/model_input_9stations.csv` — 모델 입력(단독형 역 9개 × 2014~2025 일별)
+- `data/processed/model_input_53stations.csv.gz` — 모델 입력(분류된 53개 역 × 2014~2025 일별, 51열, 압축 csv). 9개 역 파일의 44열 + `type_kr`와 역별 가리기·계단 더미 열(`data_notes.md`의 '53개 분류 역 모델 입력' 절). `notebooks/01b_model_input_53.ipynb`로 만듦
 - `data/processed/weather_daily.csv` — 서울 일별 날씨(2014~2025)
 - `data/processed/README_data.md`, `data/processed/data_notes.md` — 이 문서와 전처리 기록
 - `notebooks/` — 원본에서 위 파일까지 다시 만드는 코드와 분석(`01_preprocessing.ipynb`부터 순서대로). 예전 스크립트는 `legacy/scripts/`

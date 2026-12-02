@@ -16,3 +16,6 @@ results/*_daily.csv
 results/bayes/
 # notebooks 실행 중간 파일
 data/interim/
+
+# 53개 역 모델 입력은 압축본을 저장소에 둠 (위의 *.gz 규칙의 예외)
+!data/processed/model_input_53stations.csv.gz

@@ -20,3 +20,5 @@ data/interim/
 # 53개 역 모델 입력은 압축본을 저장소에 둠 (위의 *.gz 규칙의 예외)
 !data/processed/model_input_53stations.csv.gz
 data/raw/
+# AWS 시간대 날씨 (45MB, 저장소에는 weather_hourbin_aws.zip으로 올림)
+data/processed/weather_hourbin_aws.csv

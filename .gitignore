@@ -15,5 +15,5 @@ data/processed/model_input_9stations_noalert.csv
 results/*_daily.csv
 results/bayes/
 
-# AWS 시간대 날씨 (45MB, scripts/step11_weather_aws.py로 다시 만들 수 있음)
+# AWS 시간대 날씨 (45MB, 저장소에는 weather_hourbin_aws.zip으로 올림)
 data/processed/weather_hourbin_aws.csv

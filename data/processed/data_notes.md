@@ -453,7 +453,7 @@
 - 강수량 빈칸은 NaN(AWS는 무강수를 0으로 기록해 빈칸과 구분됨. ASOS를 처리한 step8의 빈칸=0과 기준이 다름). 시간대 강수 결측은 지점·연도당 약 0.3~3%.
 - **결측은 ASOS 108 시간자료로 채움**: AWS 값이 빈 시각(행 없음 포함)만 같은 시각의 ASOS 108 값으로 채우고(ASOS 강수 빈칸=0, step8 기준), 표시 열 `temp_asos`·`rain_asos`(시간대), `temp_asos_hours`·`rain_asos_hours`(일별)로 구분. 입력 `rawdata/asos/OBS_ASOS_TIM_*.csv`(2021~2025 연도별 + 2022-02-03~11 재다운로드, 2023년은 같은 파일 3개, 중복 제거 후 43,824시간 = 5년 전체). 채우기 전 결측은 시간 단위 기온 8,823·강수 15,792시간, 시간대 단위 기온 6,779·강수 14,303칸 → **채운 뒤 시간대·일별 모두 결측 0**. 시간대 중 ASOS 값이 들어간 칸은 기온 7,844(시작·끝 시각 중 하나라도 ASOS), 강수 14,303(전체 986,040칸 중 0.8%·1.5%). EDA는 ASOS로 채운 칸·날을 빼고 AWS 원래 값만 씀.
 - 일별은 step8과 같이 달력 날짜(00~23시 행)로 묶고, 관측 20시간 미만이면 NaN. 적설은 AWS 대부분에 없어 제외.
-- 산출물: `weather_hourbin_aws.csv`(지점×날짜×시간대, 긴 형식), `weather_daily_aws.csv`, `weather_aws_stations.csv`, `weather_aws_check.csv`. 코드는 `scripts/step11_weather_aws.py`.
+- 산출물: `weather_hourbin_aws.csv`(지점×날짜×시간대, 긴 형식, 986,040행·45MB라 저장소에는 `weather_hourbin_aws.zip`(4.8MB)으로 올림, 압축을 풀면 같은 csv), `weather_daily_aws.csv`, `weather_aws_stations.csv`, `weather_aws_check.csv`. 코드는 `scripts/step11_weather_aws.py`.
 - EDA(`scripts/eda_weather_aws.py`, 2021~2025, 그림 `figures/fig_eda_aws_*.png`, 표 `eda_weather_aws_*.csv`):
   - 결측: 시간대 강수 결측은 지점별 0.7~3.5%. 한 달 넘게 크게 빈 곳은 강동(402) 2021년 5~6월, 성동(421) 2021년 9~10월, 서대문(412) 2025년 8월(33%), 노원(407)·마포(411) 일부 달.
   - ASOS 108 대비 일 평균기온 차이는 지점 평균 −1.8(은평)~+0.9℃(영등포), 상관은 모두 0.995 이상. 북쪽·산 가까운 지점(은평·관악·중구·노원·남현)이 1~2℃ 낮음.

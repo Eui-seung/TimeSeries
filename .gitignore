@@ -14,6 +14,8 @@ __pycache__/
 data/processed/model_input_9stations_noalert.csv
 results/*_daily.csv
 results/bayes/
+# notebooks 실행 중간 파일
+data/interim/
 
 # AWS 시간대 날씨 (45MB, 저장소에는 weather_hourbin_aws.zip으로 올림)
 data/processed/weather_hourbin_aws.csv

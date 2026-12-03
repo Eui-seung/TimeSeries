@@ -7,10 +7,16 @@
 산출물: figures/fig_eda_aws_*.png, data/processed/eda_weather_aws_*.csv. 그림 텍스트는 영어.
 실행: python scripts/eda_weather_aws.py
 """
-from common import *
+from pathlib import Path
+import numpy as np
+import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+
+ROOT = Path(__file__).resolve().parents[1]      # 저장소 루트
+PROC = ROOT / 'data' / 'processed'
+FIG = ROOT / 'figures'
 
 INK, INK2, GRID, SURF = '#0b0b0b', '#52514e', '#e4e3df', '#fcfcfb'
 BLUE, GRAY = '#2a78d6', '#8a8a85'
@@ -210,7 +216,7 @@ def spatial(hb, dw, years):
 
 
 if __name__ == '__main__':
-    ensure_dirs()
+    FIG.mkdir(parents=True, exist_ok=True)
     pd.set_option('display.width', 250)
     hb, dw, asos, years = load()
     mt = missing(hb, years)

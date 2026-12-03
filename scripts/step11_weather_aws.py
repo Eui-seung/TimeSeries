@@ -28,7 +28,13 @@
 
 실행: python scripts/step11_weather_aws.py
 """
-from common import *          # (먼저 import: 추가 패키지 경로 설정)
+from pathlib import Path
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]      # 저장소 루트
+RAW = ROOT / 'rawdata'
+PROC = ROOT / 'data' / 'processed'
 
 AWS = RAW / 'aws'
 ASOS, ASOS_STATION = RAW / 'asos', 108
@@ -182,7 +188,7 @@ def check(hourly, hb, d):
 
 
 if __name__ == '__main__':
-    ensure_dirs()
+    PROC.mkdir(parents=True, exist_ok=True)
     pd.set_option('display.width', 250)
     w = load_raw()
     stl = station_list(w)

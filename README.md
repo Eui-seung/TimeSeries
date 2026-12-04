@@ -10,9 +10,13 @@
 |---|---|---|---|
 | 00 | `00_settings.ipynb` | 경로, 대상 역 9개, 가리기·더미 열 이름, 기간, SARIMA 차수, 적합 옵션 등 모든 설정 | 완료 |
 | 01 | `01_preprocessing.ipynb` | 원본(지하철, ASOS)에서 `model_input_9stations.csv`까지 만드는 전처리 (원본이 없으면 처리된 파일 읽기만 실행) | 완료 |
+| 01b | `01b_model_input_53.ipynb` | 분류된 53개 역의 모델 입력 `model_input_53stations.csv.gz` (역별 가리기·계단 더미 포함, 모형은 돌리지 않음) | 완료 |
 | 02 | `02_event_counts.ipynb` | 특보 종류별 이벤트 수와 겹침 제외 표 (깨끗한 이벤트 수) | 완료 |
 | 03 | `03_sarimax.ipynb` | SARIMAX 모형 N / A / B / C 비교 (날씨 없음, 특보만, ASOS만, 특보+ASOS) | 완료 |
 | 04 | `04_event_baseline.ipynb` | 이벤트 기준선, 충격·회복 계산, placebo (단일 / 복합 / 민감도) | 완료 |
+| 04b | `04b_event_baseline_53.ipynb` | 04번과 같은 이벤트 기준선·충격·회복을 분류된 53개 역에 적용 (역별 가림·계단 더미 반영, placebo 포함, k × m 민감도, 결과는 `results/*_53.csv`) | 완료 |
+| 04c | `04c_station_analysis_53.ipynb` | 53개 역 역별 결과표, 요인점수 회귀(WLS, HC3), 기존 9개 역 확인, 그림 2개 (`fig15`, `fig16`). 표와 그림만 있고 해석은 없음 | 완료 |
+| 04d | `04d_regression_check_53.ipynb` | 04c 회귀의 검증: 고용 점수·상업·여가 점수 상위 5개 역, leave-one-out, Cook's distance, 기준선 구간 폭 통제, 고용·상업·여가 점수와 구간 폭의 상관, 평균 일 승객 수(로그) 통제와 고용 점수·평균 승객 수의 상관 (`results/*_53_check.csv`). 표만 있고 해석은 없음 | 완료 |
 | 05 | `05_model_compare.ipynb` | 단순 SARIMA(Naive) → N → A/B 단계별 비교 (하루 앞 롤링, 365일 한 번에) | 완료 |
 | 06 | `06_figures_ppt.ipynb` | 발표용 그림 14개 (`figures/ppt/`, 슬라이드·메시지는 `figures/ppt/README.md`) | 완료 |
 | 07 | `07_test_2025.ipynb` | 2025년 test 평가 (재학습 → 하루 앞·365일 예측, 2024와 비교, 2025 이벤트 기준선; **한 번만 실행**) | 완료 |
@@ -25,6 +29,7 @@
 notebooks/            분석 노트북 (00번부터 순서대로)
 data/processed/       처리된 데이터와 문서
     model_input_9stations.csv   모델 입력 (9개 역 × 2014~2025 일별, 44열)
+    model_input_53stations.csv.gz  모델 입력 (분류된 53개 역 × 2014~2025 일별, 51열, 압축 csv)
     weather_daily.csv           서울 일별 날씨 (ASOS)
     README_data.md              열 설명과 데이터 범위
     data_notes.md               전처리 결정·근거·이상 기록

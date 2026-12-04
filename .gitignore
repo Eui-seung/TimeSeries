@@ -17,5 +17,11 @@ results/bayes/
 # notebooks 실행 중간 파일
 data/interim/
 
+# 53개 역 모델 입력은 압축본을 저장소에 둠 (위의 *.gz 규칙의 예외)
+!data/processed/model_input_53stations.csv.gz
+data/raw/
 # AWS 시간대 날씨 (45MB, 저장소에는 weather_hourbin_aws.zip으로 올림)
 data/processed/weather_hourbin_aws.csv
+
+# 시간대 모델 입력(69MB, 나누지 않고 압축본 그대로 저장소에 둠)
+!data/processed/model_input_53_hourly.csv.gz

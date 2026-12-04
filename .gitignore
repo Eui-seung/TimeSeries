@@ -22,3 +22,6 @@ data/interim/
 data/raw/
 # AWS 시간대 날씨 (45MB, 저장소에는 weather_hourbin_aws.zip으로 올림)
 data/processed/weather_hourbin_aws.csv
+
+# 시간대 모델 입력(69MB, 나누지 않고 압축본 그대로 저장소에 둠)
+!data/processed/model_input_53_hourly.csv.gz

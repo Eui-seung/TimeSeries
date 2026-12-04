@@ -1,10 +1,11 @@
-"""11단계: 기상청 방재기상관측(AWS) 시간자료 -> 서울 AWS 전 지점의 지하철 시간대·일별 날씨 (2021~2025, 기온·강수량).
+"""11단계: 기상청 방재기상관측(AWS) 시간자료 -> 서울 AWS 27개 지점의 지하철 시간대·일별 날씨 (2014~2025, 기온·강수량).
 
 역은 지정하지 않음(역 수를 늘릴 때 역 -> 지점 대응은 따로 붙임). 지하철 전처리(station_date_hour)의 날짜·시간대 기준에 맞춤:
   지점 × 날짜 × 20개 시간대 (before_06=05~06, h06_07 … h23_24, after_24=다음 날 00~01)
 
 - 입력: rawdata/aws/OBS_AWS_TIM_*.csv / *.xls (기상자료개방포털 AWS 시간자료, cp949. .xls는 실제로 탭 구분 텍스트).
   파일을 나누는 방식은 상관없고, 완전히 같은 행은 한 번만 씀(같은 해를 두 번 받은 경우)
+- 제외 지점: 북악산(422). 산 정상 지점이고 2018년까지만 자료가 있어(2019년부터 없음) 빼고 27개 지점만 씀
 - 기상청 시간자료의 뜻: 일시 t의 강수량 = (t-1시 ~ t시) 1시간 누적, 기온 = t시 정시 값. 그래서 시간대 [s, e)는
     rain_mm = e시 행의 강수량,  temp = s시·e시 기온의 평균(한쪽만 있으면 그 값)
   예: h08_09 -> 강수 09시 행, 기온 08·09시 평균 / after_24(날짜 D) -> 강수 D+1일 01시 행, 기온 D+1일 00·01시 평균
@@ -38,8 +39,9 @@ PROC = ROOT / 'data' / 'processed'
 
 AWS = RAW / 'aws'
 ASOS, ASOS_STATION = RAW / 'asos', 108
-START, END = '2021-01-01', '2025-12-31'
+START, END = '2014-01-01', '2025-12-31'
 MIN_HOURS = 20
+EXCLUDE = {422: '북악산'}      # 산 정상, 2018년까지만 있음
 
 # station_date_hour의 20개 시간대: (이름, 시작 시, 끝 시) — 시는 그 날짜 0시 기준(24·25 = 다음 날 0·1시)
 TIME_BINS = ([('before_06', 5, 6)] + [(f'h{h:02d}_{h + 1:02d}', h, h + 1) for h in range(6, 24)]
@@ -79,6 +81,7 @@ def load_raw():
     w = pd.concat(parts, ignore_index=True)
     n0 = len(w)
     w = w[(w.datetime >= START) & (w.datetime <= pd.Timestamp(END) + pd.Timedelta(hours=25))]   # after_24용 다음 날 01시까지
+    w = w[~w.aws_id.isin(EXCLUDE)]
     w = w.drop_duplicates()                                    # 같은 해를 두 번 받은 경우
     dup = w.duplicated(['aws_id', 'datetime']).sum()
     if dup:

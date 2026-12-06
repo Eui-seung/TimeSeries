@@ -20,6 +20,7 @@
 | 05 | `05_model_compare.ipynb` | 단순 SARIMA(Naive) → N → A/B 단계별 비교 (하루 앞 롤링, 365일 한 번에) | 완료 |
 | 06 | `06_figures_ppt.ipynb` | 발표용 그림 14개 (`figures/ppt/`, 슬라이드·메시지는 `figures/ppt/README.md`) | 완료 |
 | 07 | `07_test_2025.ipynb` | 2025년 test 평가 (재학습 → 하루 앞·365일 예측, 2024와 비교, 2025 이벤트 기준선; **한 번만 실행**) | 완료 |
+| 08 | `08_tide_colab.ipynb` | TiDE 반사실 기준선으로 극한기후 충격·회복 분석 (Colab GPU용, 로직은 `scripts/tide_counterfactual.py`). 이벤트 목록은 `scripts/count_extreme_events.py` → `results/extreme_event_*`, 결과는 `results/tide/`, `figures/tide/` | 코드 완료, 본 학습 전 (자세한 내용은 `README_tide.md`) |
 
 > **2025년은 07번 전까지 모델링에 쓰지 않습니다.** (전처리 데이터에는 2025년 행이 들어 있지만 모델 입력에서 바로 버립니다.)
 

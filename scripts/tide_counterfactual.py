@@ -373,7 +373,7 @@ def stage_train(cfg, P, accelerator):
 
 
 # ============================================================== 3) predict
-def make_placebo(panel, cfg, meta, ev, rng, splits=("train", "validation"), id_start=1) -> pd.DataFrame:
+def make_placebo(panel, cfg, meta, ev, rng, splits=("validation", "train"), id_start=1) -> pd.DataFrame:
     """정상일 가짜 이벤트. 실제 이벤트와 같은 조건으로 뽑는다.
 
     - 길이: 주 분석 이벤트의 길이(event_steps_used) 분포에서 뽑는다 (1일로 고정하면 긴 이벤트와 비교가 불공정).
@@ -540,7 +540,7 @@ def prediction_windows(panel, cfg, meta, ev, test: bool, rng):
     pw = make_pre_windows(panel, cfg, meta, evw)
     pw["key"] = "B" + pw["event_id"].astype(str)
     pl = make_placebo(panel, cfg, meta, ev, rng,
-                      splits=("test",) if test else ("train", "validation"),
+                      splits=("test",) if test else ("validation", "train"),  # 순서가 바뀌면 표본이 달라짐 (이전 결과 재현)
                       id_start=TEST_PLACEBO_ID_START if test else 1)
     pl["key"] = "P" + pl["placebo_id"].astype(str)
     return evw, pw, pl

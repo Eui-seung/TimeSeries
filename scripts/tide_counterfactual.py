@@ -697,7 +697,9 @@ def match_events_to_placebo(em: pd.DataFrame, pm: pd.DataFrame, pp: pd.DataFrame
     Hmax = int(pp["step"].max()) + 1
     # placebo별 step 배열 (확인 구간 밖은 NaN)
     def piv(col):
-        return pp.pivot(index="wid", columns="step", values=col).reindex(index=pid, columns=range(Hmax)).values
+        # copy=True: pandas 3(copy-on-write)에서는 .values가 읽기 전용이라 아래에서 NaN을 넣을 수 없다
+        return pp.pivot(index="wid", columns="step", values=col).reindex(
+            index=pid, columns=range(Hmax)).to_numpy(dtype=float, copy=True)
     Y, YH, LO = piv("y"), piv("yhat"), piv("lo95")
     C = pm["check_steps"].values
     out_of_check = np.arange(Hmax)[None, :] >= C[:, None]

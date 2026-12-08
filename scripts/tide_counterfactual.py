@@ -712,14 +712,14 @@ def match_events_to_placebo(em: pd.DataFrame, pm: pd.DataFrame, pp: pd.DataFrame
     fs_end = np.array([first_run_end(b, k) for b in below])  # 이 step까지 보면 '충격' 판정
 
     ok_split = pm["split"].isin(["train", "validation"]).values
-    doy_p = pd.to_datetime(pm["origin_date"]).dt.dayofyear.values
+    doy_p = pd.to_datetime(pm["origin_date"]).dt.day_of_year.values
     st_p, grp_p = pm["station"].values, pm["group"].values
     W, nmin = cfg["placebo_match_doy_days"], cfg["placebo_match_min_n"]
 
     rows = []
     for r in em.itertuples():
         L = int(r.event_steps_used)
-        dd = np.abs(doy_p - pd.Timestamp(r.origin_date).dayofyear)
+        dd = np.abs(doy_p - pd.Timestamp(r.origin_date).day_of_year)
         base = ok_split & (np.minimum(dd, 365 - dd) <= W) & (C >= L)
         M = base & (st_p == r.station)
         level = "station"
@@ -1068,8 +1068,12 @@ def stage_plot(cfg, P):
     labels = [l for l in LABEL_COLOR if l in set(main["label"])]
 
     # fig01 학습 곡선
-    cur = pd.read_csv(R / "training_curves.csv")
-    if not cur.empty:
+    # 학습 곡선은 train 단계에서만 생긴다. 저장된 모델로 predict부터 다시 돌린 경우엔 없을 수 있다.
+    cur_f = R / "training_curves.csv"
+    cur = pd.read_csv(cur_f) if cur_f.exists() else pd.DataFrame()
+    if cur.empty:
+        log("training_curves.csv 없음 -> fig01(학습 곡선) 건너뜀")
+    else:
         fig, ax = plt.subplots(figsize=(7, 4))
         for i, (seed, g) in enumerate(cur.groupby("seed")):
             for kind, ls in [("train", "-"), ("valid", "--")]:

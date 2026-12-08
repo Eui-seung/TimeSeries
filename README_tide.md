@@ -66,7 +66,9 @@ TiDE가 **"극한기후가 없었다면 이용객이 몇 명이었을지"**(반�
 | 예측 길이 = 이벤트(최대 7일, 133스텝) + 회복 관찰 m (주 분석 2일, 민감도 1/2/3일). 모델은 최대 길이 H=190스텝으로 한 번 학습 | 이벤트마다 길이가 달라도 같은 규칙. m은 결과를 보고 정하지 않도록 미리 고정 |
 | 분석 단위 = 주의보 기준 에피소드, 경보 기준 도달 여부로 "주의보급/경보급" | 경보 구간은 주의보 구간 안에 있어서, 경보 시작 시점에서 예측하면 입력에 이미 폭염이 섞임 |
 | 예측구간 80/95% (MQLoss), seed 3개 평균 | 충격·회복 판정에 구간이 필요. 딥러닝 실행마다 달라지는 결과를 평균 |
-| placebo(정상일 가짜 이벤트, train·2024에서 역마다 40개) | 예측구간 coverage와 위양성률로 기준선을 믿을 수 있는지 확인 |
+| placebo(정상일 가짜 이벤트): 역 × 월마다 train 6개·2024 3개, 길이는 이벤트 길이 분포에서 뽑음. 입력 창은 코로나 등 가리기만 없으면 되고(이전 이벤트 허용), 확인 구간(가짜 이벤트 + 회복 m일)에 이벤트·가리기·명절이 없어야 함 | 실제 이벤트와 같은 조건으로 비교. 월별로 뽑아 여름 정상일도 확보(이전 방식은 7월 49개, 8월 1개뿐) |
+| 이벤트마다 짝지은 정상일: 같은 역(20개 미만이면 같은 역 유형), 연중 ±30일, 같은 길이 | 전체 평균 대신 "이 이벤트와 같은 상황에서 모델이 얼마나 틀리는가"(위양성률, WAPE, 누적 차이 분포의 p값)와 비교 |
+| 이벤트 직전 7일 적합도: 이벤트 시작 7일 전에서 예측해 직전 7일과 비교 | 직전에도 기준선이 어긋난 이벤트는 충격 추정을 믿기 어려움 |
 | 주 분석 제외: 코로나 등 가리기 기간이 입력·예측에 걸린 이벤트, 설·추석 ±2일과 겹친 이벤트 | 기준선이 불안정하거나 명절 효과와 섞임. 이전 이벤트가 입력에 있거나 다른 종류 이벤트와 겹치면 표시만 함 |
 | 2025 test는 `--use-test`로 한 번만, `results/tide/test2025_run_info.json`이 있으면 막힘 | 07번 노트북과 같은 규칙 |
 
@@ -78,8 +80,8 @@ TiDE가 **"극한기후가 없었다면 이용객이 몇 명이었을지"**(반�
 - 유형별 평균의 95% CI는 같은 날 시작한 이벤트(여러 역)를 한 묶음으로 리샘플링하는 cluster bootstrap
 
 ### 출력
-- `results/tide/`: `summary.txt`, `event_metrics.csv`(이벤트별), `event_summary_by_type/group/period.csv`, `recovery_sensitivity.csv`, `timebin_profile.csv`, `placebo_accuracy*.csv`, `training_curves.csv`, 팀 공통 형식 `tide_event_predictions.csv.gz`(station, event_id, date, time_bin, y, yhat, lo/hi 80·95)
-- `figures/tide/`: 학습 곡선, placebo 점검, 대표 이벤트, 평균 경로(정상일 부트스트랩 띠), 유형 × 시간대 히트맵, 역 유형별 충격, 회복 시간·m 민감도, 코로나 전/후 — 8개
+- `results/tide/`: `summary.txt`, `event_metrics.csv`(이벤트별), `event_summary_by_type/group/period.csv`, `recovery_sensitivity.csv`, `timebin_profile.csv`, `placebo_accuracy*.csv`(전체·역 유형별·월별), `placebo_false_shock_by_length.csv`, `pre_event_list.csv`. `event_metrics.csv`에는 이벤트별 `match_*`(짝지은 정상일)·`pre_*`(직전 적합도) 열이 있고, 이벤트 구간의 wape·coverage 열은 없음(이벤트 구간의 차이는 효과라서 모델 오차가 아님), `training_curves.csv`, 팀 공통 형식 `tide_event_predictions.csv.gz`(station, event_id, date, time_bin, y, yhat, lo/hi 80·95)
+- `figures/tide/`: 학습 곡선, placebo 점검, 대표 이벤트, 평균 경로(정상일 부트스트랩 띠), 유형 × 시간대 히트맵, 역 유형별 충격, 회복 시간·m 민감도, 코로나 전/후, 이벤트 vs 짝지은 정상일 — 9개
 - `models/tide/seed*/` (git 제외)
 
 ### 실행

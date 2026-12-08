@@ -84,6 +84,13 @@ TiDE가 **"극한기후가 없었다면 이용객이 몇 명이었을지"**(반�
 - `figures/tide/`: 학습 곡선, placebo 점검, 대표 이벤트, 평균 경로(정상일 부트스트랩 띠), 유형 × 시간대 히트맵, 역 유형별 충격, 회복 시간·m 민감도, 코로나 전/후, 이벤트 vs 짝지은 정상일 — 9개
 - `models/tide/seed*/` (git 제외)
 
+### 역 특성 분석 (`scripts/tide_station_analysis.py`)
+evaluate 결과만 읽어서 계산합니다(모델·GPU 필요 없음). `python scripts/tide_station_analysis.py`
+- 역별 충격 비율·누적 차이를 고용·주거·상업·여가 점수(`results/station_scores_53.csv`)로 회귀. 가중 최소제곱(가중치 = 역의 이벤트 수), HC3. 모형 3개: 점수만 / + 예측구간 폭 / + 평균 승객(로그)
+  - 업무지구 역은 예측구간이 넓어 '충격' 판정이 덜 나오고(구간 폭과 고용 점수 상관 0.63), 점수가 높은 역은 큰 역이라(평균 승객과 상관 0.6~0.8) 두 통제 모형을 같이 봅니다
+- 역 유형 × 시간대(새벽·출근·낮·퇴근·저녁) × 평일/주말의 이벤트 구간 차이, cluster bootstrap 95% CI
+- 출력: `results/tide/station_regression.csv`, `station_effects.csv`, `timeofday_by_group.csv`, `station_analysis_summary.txt`, `figures/tide/fig11_station_regression.png`, `fig12_timeofday_by_group.png`
+
 ### 실행
 ```bash
 python scripts/tide_counterfactual.py --stage all --quick      # 6개 역·짧은 학습, 코드 점검 (CPU 약 1분)

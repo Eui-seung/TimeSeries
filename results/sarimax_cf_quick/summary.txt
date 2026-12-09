@@ -1,0 +1,72 @@
+SARIMAX 반사실 기준선: 극한기후 충격·회복 요약
+
+설정: 입력 7일, 이벤트 상한 3일, 회복 관찰 m=1일(민감도 [1, 2]), SARIMAX (1, 0, 1)x(1, 1, 1, 7) 시간대별 일 단위
+충격 판정: 95% 구간 아래 2시간대 연속 / 회복: 95% 구간 안 6시간대 연속
+
+1. placebo(정상일) 정확도와 예측구간 (기준선 품질, 위양성률)
+     split   n  wape_day1  wape_all  mape_all  bias_all  cover80  cover95  false_shock_rate  false_surge_rate  interval_width95
+     train 144     0.0584    0.0627    0.0792   -0.0098   0.8597   0.9388            0.1319            0.1250            0.3522
+validation  72     0.0889    0.0687    0.1066   -0.0159   0.8701   0.9362            0.1528            0.1111            0.3527
+  (placebo 길이는 이벤트 길이 분포에서 뽑음. 정확도는 확인 구간 = 가짜 이벤트 + 회복 m일 기준)
+
+1b. 월별 placebo (train+validation 합침): 계절마다 기준선 품질이 다르다
+ month  n  wape_day1  cover95  false_shock_rate
+     1 18      0.060    0.956             0.222
+     2 18      0.046    0.976             0.056
+     3 18      0.146    0.926             0.111
+     4 18      0.056    0.941             0.111
+     5 18      0.101    0.878             0.389
+     6 18      0.067    0.912             0.278
+     7 18      0.048    0.954             0.056
+     8 18      0.050    0.936             0.167
+     9 18      0.062    0.960             0.111
+    10 18      0.071    0.911             0.056
+    11 18      0.047    0.974             0.056
+    12 18      0.069    0.932             0.056
+
+2. 이벤트 유형별 충격·회복 (주 분석: 코로나 등 가리기 기간이 입력·예측에 걸린 이벤트 제외)
+  label  n_station_events  n_unique_origin_days  shock_rate  cum_pct_mean  cum_pct_ci_lo  cum_pct_ci_hi  daily_net_pct_mean  shift_ratio_median  rec_hours_median  rec_censored_rate  pred_unstable_rate  placebo_false_shock_rate_valid
+ 폭염 경보급                56                    28       0.214        -0.019         -0.026         -0.011              -0.021               0.690               0.0              0.000                 0.0                           0.153
+폭염 주의보급               121                    56       0.107        -0.008         -0.019          0.002              -0.008               1.032               0.0              0.154                 0.0                           0.153
+한파 주의보급                67                    22       0.254        -0.022         -0.045          0.007              -0.025               0.335               0.0              0.059                 0.0                           0.153
+ 호우 경보급                 5                     1       0.200        -0.008         -0.008         -0.008               0.004               0.451               NaN              1.000                 0.0                           0.153
+호우 주의보급                47                    15       0.404        -0.077         -0.133         -0.040              -0.077               0.058               7.0              0.000                 0.0                           0.153
+
+2b. 이벤트마다 짝지은 정상일과 비교 (같은 역 또는 같은 역 유형, 연중 ±30일, 이벤트와 같은 길이)
+  label  matched_events  match_station_share  match_n_median  shock_rate_matched  match_false_shock_mean  match_wape_mean  match_cum_pct_sd_median  cum_pct_mean  sig_decrease_rate  sig_increase_rate
+ 폭염 경보급              56                0.964             4.5               0.214                   0.124            0.049                    0.036        -0.019                NaN                NaN
+폭염 주의보급             121                0.975             5.0               0.107                   0.147            0.060                    0.042        -0.008                NaN                NaN
+한파 주의보급              67                1.000             6.0               0.254                   0.148            0.064                    0.038        -0.022                NaN                NaN
+ 호우 경보급               5                1.000             6.0               0.200                   0.117            0.066                    0.034        -0.008                NaN                NaN
+호우 주의보급              47                1.000             6.0               0.404                   0.095            0.056                    0.038        -0.077                NaN                NaN
+
+2c. 이벤트 직전 3일 적합도 (이벤트 시작 3일 전에서 예측, 가리기 없는 창만)
+  label  pre_n  pre_wape_mean  pre_bias_mean  pre_cover95_mean  pre_shock_rate  pre_has_event_rate
+ 폭염 경보급     56          0.044          0.001             0.972           0.107               0.607
+폭염 주의보급    117          0.056         -0.010             0.957           0.111               0.291
+한파 주의보급     67          0.103         -0.014             0.947           0.149               0.209
+ 호우 경보급      5          0.073         -0.061             0.881           0.600               0.600
+호우 주의보급     47          0.058         -0.027             0.940           0.340               0.106
+
+읽는 법
+- cum_pct: 이벤트 구간 (실제-기준선)/기준선 합. 음수 = 이용객 감소. CI는 같은 날 시작한 이벤트를 묶은 cluster bootstrap 95%.
+- shock_rate는 placebo 위양성률보다 뚜렷이 높아야 '충격이 있다'고 말할 수 있다. 비교 기준은 전체 위양성률보다
+  2b의 match_false_shock_mean(같은 시기·역·길이의 정상일 위양성률)이 더 공정하다 (shock_rate_matched와 비교).
+- match_wape_mean: 이 유형의 이벤트와 같은 상황의 정상일에서 모델의 보통 오차. |cum_pct_mean|이 이보다 작으면 효과를 오차와 구분하기 어렵다.
+- sig_decrease_rate: 이벤트 cum_pct가 짝지은 정상일 분포의 하위 5%보다 낮은 비율. 효과가 없으면 약 5%.
+- 2c: 이벤트 직전에도 기준선이 크게 어긋나면(pre_shock, 큰 pre_bias) 그 이벤트의 충격 추정도 믿기 어렵다.
+  pre_has_event_rate = 직전 기간에 다른 이벤트(또는 그 회복 구간)가 있던 비율 (폭염 연속 등).
+- daily_net_pct: 하루 합 기준 순감소. shift_ratio: 늘어난 시간대 합 / 줄어든 시간대 합 (1에 가까우면 감소가 아니라 이동).
+- rec_hours_median: 이벤트가 끝난 시각부터 회복까지 시간의 중앙값(충격이 감지되고 관찰 기간 안에 회복한 이벤트만).
+  rec_censored_rate = 충격이 감지된 이벤트 중 관찰 기간 m 안에 회복하지 못한 비율. 둘을 같이 읽어야 한다.
+- 7~8월은 폭염 구간과 회복 구간을 가려서 학습 데이터의 약 절반만 남는다. 여름 기준선의 불확실성이 다른 계절보다 크다.
+- 회복 시간은 예측구간 폭에 영향을 받는다(구간이 넓을수록 빨리 회복한 것처럼 보임). 모델 비교 때 interval_width95를 같이 볼 것.
+- train 기간 이벤트의 기준선은 같은 기간 정상 구간으로 학습한 모델이 그린 것이다(이벤트 구간은 학습에서 가림).
+
+3. 제외·표시 현황 (분석 대상 이벤트)
+  label  total  included  excl_masked_input  excl_masked_horizon  excl_no_history  excl_myeongjeol  test  holiday  long_event  prior_event_in_input  compound
+ 폭염 경보급     79        56                 12                   10                0                0    11        4          67                    47         0
+폭염 주의보급    165       121                 25                   23                0                5    14       17          44                    80         0
+한파 주의보급     98        67                 22                   22                0                7     2       18          15                    25         0
+ 호우 경보급      5         5                  0                    0                0                0     0        0           0                     5         0
+호우 주의보급     49        47                  2                    2                0                0     0        2           0                    16         0

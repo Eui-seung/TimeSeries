@@ -1,0 +1,103 @@
+{
+  "model": "SARIMAX (이전 모형, 시간대별 일 단위)",
+  "cfg": {
+    "train_end": "2023-12-31",
+    "valid_start": "2024-01-01",
+    "valid_end": "2024-12-31",
+    "test_start": "2025-01-01",
+    "input_days": 7,
+    "max_event_days": 3,
+    "recovery_days": [
+      1,
+      2
+    ],
+    "main_recovery_days": 1,
+    "levels": [
+      80,
+      95
+    ],
+    "hidden_size": 64,
+    "decoder_output_dim": 16,
+    "temporal_decoder_dim": 64,
+    "num_encoder_layers": 2,
+    "num_decoder_layers": 2,
+    "temporal_width": 4,
+    "dropout": 0.2,
+    "layernorm": true,
+    "learning_rate": 0.001,
+    "max_steps": 60,
+    "val_check_steps": 20,
+    "early_stop_patience_steps": 2,
+    "batch_size": 32,
+    "windows_batch_size": 256,
+    "inference_windows_batch_size": 1024,
+    "scaler_type": "robust",
+    "seeds": [
+      "-"
+    ],
+    "shock_consec_bins": 2,
+    "recovery_consec_bins": 6,
+    "placebo_per_station_month": {
+      "train": 2,
+      "validation": 1
+    },
+    "placebo_match_doy_days": 30,
+    "placebo_match_min_n": 3,
+    "pre_event_days": 3,
+    "bootstrap_iter": 100,
+    "stations": 6,
+    "predict_chunk": 1500
+  },
+  "sarimax": {
+    "order": [
+      1,
+      0,
+      1
+    ],
+    "seasonal_order": [
+      1,
+      1,
+      1,
+      7
+    ],
+    "fit_method": "lbfgs",
+    "fit_maxiter": 1000
+  },
+  "exog": {
+    "common": [
+      "fare_2015",
+      "fare_2023",
+      "fare_2025",
+      "climate_card",
+      "summer_vacation"
+    ],
+    "station_step": {
+      "서울대입구": "sillim_line",
+      "신사": "sinbundang_ext",
+      "수유": "uisin_line",
+      "미아사거리": "uisin_line",
+      "강남": "line9_phase2",
+      "신림": "sillim_line",
+      "동대문역사문화공원": "ddp_open",
+      "잠실": "lotte_world_mall"
+    }
+  },
+  "y_mask": [
+    "holiday",
+    "labor_day",
+    "myeongjeol_pm2",
+    "covid",
+    "mers",
+    "strike",
+    "rally_cityhall",
+    "alert_unknown",
+    "mask_nowon",
+    "mask_chungmuro",
+    "zero"
+  ],
+  "python": "3.12.7",
+  "statsmodels": "0.14.2",
+  "started": "2026-12-09 18:39:38",
+  "use_test": false,
+  "H": 95
+}

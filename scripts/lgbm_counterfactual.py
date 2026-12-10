@@ -180,6 +180,7 @@ def main(use_test: bool = False):
     pp.to_parquet(P["cache"] / "pred_placebo.parquet", index=False)
 
     tc.stage_evaluate(cfg, P)
+    from summarize_test2025 import append_test2025_summary; append_test2025_summary(P)
     pd.DataFrame(columns=["seed", "step", "kind", "loss"]).to_csv(P["res"] / "training_curves.csv", index=False)
     tc.stage_plot(cfg, P)
 

@@ -30,3 +30,6 @@ data/processed/weather_hourbin_aws.csv
 models/
 results/tide_quick/
 figures/tide_quick/
+
+# Google Drive의 TimeSeries_tide 폴더로 연결한 정션 (Colab 결과 원본, git에 넣지 않음)
+drive_tide/

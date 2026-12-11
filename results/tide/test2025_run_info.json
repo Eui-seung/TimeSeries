@@ -1,0 +1,34 @@
+{
+  "run_at": "2026-12-08 04:46:41",
+  "n_events": 248,
+  "n_pre": 248,
+  "n_placebo": 1893,
+  "frozen_settings": {
+    "shock_consec_bins": 2,
+    "recovery_consec_bins": 6,
+    "main_recovery_days": 2,
+    "recovery_days": [
+      1,
+      2,
+      3
+    ],
+    "max_event_days": 7,
+    "input_days": 28,
+    "levels": [
+      80,
+      95
+    ],
+    "placebo_per_station_month": {
+      "train": 6,
+      "validation": 3
+    },
+    "placebo_match_doy_days": 30,
+    "placebo_match_min_n": 20,
+    "pre_event_days": 7,
+    "seeds": [
+      1,
+      2,
+      3
+    ]
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "cfg": {
+    "train_end": "2023-12-31",
+    "valid_start": "2024-01-01",
+    "valid_end": "2024-12-31",
+    "test_start": "2025-01-01",
+    "input_days": 28,
+    "max_event_days": 7,
+    "recovery_days": [
+      1,
+      2,
+      3
+    ],
+    "main_recovery_days": 2,
+    "levels": [
+      80,
+      95
+    ],
+    "hidden_size": 256,
+    "decoder_output_dim": 16,
+    "temporal_decoder_dim": 64,
+    "num_encoder_layers": 2,
+    "num_decoder_layers": 2,
+    "temporal_width": 4,
+    "dropout": 0.2,
+    "layernorm": true,
+    "learning_rate": 0.001,
+    "max_steps": 3000,
+    "val_check_steps": 100,
+    "early_stop_patience_steps": 5,
+    "batch_size": 32,
+    "windows_batch_size": 256,
+    "inference_windows_batch_size": 1024,
+    "scaler_type": "robust",
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "shock_consec_bins": 2,
+    "recovery_consec_bins": 6,
+    "placebo_per_station_month": {
+      "train": 6,
+      "validation": 3
+    },
+    "placebo_match_doy_days": 30,
+    "placebo_match_min_n": 20,
+    "pre_event_days": 7,
+    "bootstrap_iter": 1000,
+    "stations": null,
+    "predict_chunk": 1500
+  },
+  "python": "3.13.16",
+  "started": "2026-12-08 04:20:01",
+  "use_test": false,
+  "H": 190,
+  "input_size": 532,
+  "neuralforecast": "3.4.0",
+  "torch": "2.14.1+cu130",
+  "cuda": true
+}

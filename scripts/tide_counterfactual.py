@@ -1125,7 +1125,8 @@ def write_summary(cfg, P, acc, by_type, em):
     L.append("- cum_pct: 이벤트 구간 (실제-기준선)/기준선 합. 음수 = 이용객 감소. CI는 같은 날 시작한 이벤트를 묶은 cluster bootstrap 95%.")
     L.append("- shock_rate는 placebo 위양성률보다 뚜렷이 높아야 '충격이 있다'고 말할 수 있다. 비교 기준은 전체 위양성률보다")
     L.append("  2b의 match_false_shock_mean(같은 시기·역·길이의 정상일 위양성률)이 더 공정하다 (shock_rate_matched와 비교).")
-    L.append("- match_wape_mean: 이 유형의 이벤트와 같은 상황의 정상일에서 모델의 보통 오차. |cum_pct_mean|이 이보다 작으면 효과를 오차와 구분하기 어렵다.")
+    L.append("- match_wape_mean: 이 유형의 이벤트와 같은 상황의 정상일에서 모델의 보통 오차(이벤트 하나의 시간대별 절대 오차).")
+    L.append("  이벤트 하나의 cum_pct가 이보다 작으면 그 이벤트만으로는 판단하기 어렵다. 평균 효과가 있는지는 cum_pct_mean의 CI로 판단한다.")
     L.append("- sig_decrease_rate: 이벤트 cum_pct가 짝지은 정상일 분포의 하위 5%보다 낮은 비율. 효과가 없으면 약 5%.")
     L.append("- 2c: 이벤트 직전에도 기준선이 크게 어긋나면(pre_shock, 큰 pre_bias) 그 이벤트의 충격 추정도 믿기 어렵다.")
     L.append("  pre_has_event_rate = 직전 기간에 다른 이벤트(또는 그 회복 구간)가 있던 비율 (폭염 연속 등).")
@@ -1182,6 +1183,116 @@ def setup_mpl():
                          "figure.dpi": 110, "savefig.dpi": 150, "savefig.bbox": "tight",
                          "legend.frameon": False})
     return plt
+
+
+FIG09_TEXT = {
+    "ko": dict(
+        names={"폭염 주의보급": "폭염 주의보급", "폭염 경보급": "폭염 경보급", "한파 주의보급": "한파 주의보급",
+               "호우 주의보급": "호우 주의보급", "호우 경보급": "호우 경보급"},
+        n_fmt="n={n}\n({d}일)",
+        suptitle="이벤트 vs 짝지은 정상일 (같은 역 또는 같은 역 유형, 연중 ±30일, 같은 길이)",
+        a_title="A. '충격'으로 판정된 이벤트 비율", a_ylab="'충격'으로 판정된 비율 (%)",
+        a_event="실제 이벤트", a_normal="짝지은 정상일 (효과 0일 때의 오판)", a_ratio="×{r:.1f}",
+        b_title="B. 이벤트 기간 이용객 변화 평균", b_ylab="(실제 - 기준선) / 기준선 (%)",
+        b_sig="95% CI가 0을 포함하지 않음", b_ns="95% CI가 0을 포함",
+        c_title="C. 정상일 분포 하위 5%보다 더 줄어든 이벤트", c_ylab="이벤트 비율 (%)",
+        c_ref="효과가 없을 때 기대값 (5%)",
+        note="A: 실제가 95% 예측구간 아래로 2시간대 연속이면 '충격'. 정상일 막대는 같은 판정을 평범한 날에 적용한 값(위양성). "
+             "×는 이벤트/정상일 배수.\nB: 같은 날 시작한 이벤트를 묶은 cluster bootstrap 95% CI. "
+             "C: 이벤트마다 자기 짝 정상일들의 변화율 분포와 비교 (단측 p ≤ 0.05).",
+        font=None, out="fig09_matched_placebo.png"),
+    "en": dict(
+        names={"폭염 주의보급": "Heatwave\nadvisory", "폭염 경보급": "Heatwave\nwarning",
+               "한파 주의보급": "Cold wave\nadvisory", "호우 주의보급": "Heavy rain\nadvisory",
+               "호우 경보급": "Heavy rain\nwarning"},
+        n_fmt="n={n}\n({d} days)",
+        suptitle="Extreme-weather events vs matched normal days (same station or station type, ±30 days of year, same length)",
+        a_title="A. Share of events flagged as a 'shock'", a_ylab="Flagged as a 'shock' (%)",
+        a_event="Weather events", a_normal="Matched normal days (false alarms)", a_ratio="×{r:.1f}",
+        b_title="B. Average ridership change during the event", b_ylab="(Actual − baseline) / baseline (%)",
+        b_sig="95% CI excludes 0", b_ns="95% CI includes 0",
+        c_title="C. Events with a drop beyond normal-day noise", c_ylab="Share of events (%)",
+        c_ref="Expected with no effect (5%)",
+        note="A: 'shock' = actual below the 95% prediction interval for 2 consecutive time bins; the grey bar applies "
+             "the same rule to normal days. × = event / normal-day ratio.\nB: cluster bootstrap 95% CI "
+             "(events starting on the same day resampled together). C: each event's change compared with "
+             "its own matched normal days (one-sided p ≤ 0.05).",
+        font=["Arial", "DejaVu Sans"], out="fig09_matched_placebo_en.png"),
+}
+
+
+def plot_fig09(plt, R, Fd, labels):
+    """fig09: 이벤트 vs 짝지은 정상일.
+    A 충격 판정 비율(이벤트 vs 정상일 위양성), B 평균 변화와 95% CI, C 정상일 분포보다 확실히 줄어든 비율.
+    이전 판의 '|평균 변화| vs 정상일 WAPE' 비교는 쓰지 않는다: 수백 개 이벤트의 평균을 이벤트 하나의
+    시간대별 절대 오차와 비교한 것이라, 평균 효과가 있는지(B의 CI)와 다른 질문에 답한다."""
+    bt = pd.read_csv(R / "event_summary_by_type.csv").set_index("label").reindex(labels)
+    if "match_false_shock_mean" not in bt:
+        return
+    ev_col, nm_col = PAL["blue"], "#b3b3b3"
+    x = np.arange(len(labels))
+    for lang, T in FIG09_TEXT.items():
+        rc = {"font.family": T["font"]} if T["font"] else {}
+        with plt.rc_context(rc):
+            fig, axes = plt.subplots(1, 3, figsize=(16, 5.2))
+            ticks = [f"{T['names'][l]}\n" + T["n_fmt"].format(n=int(bt.loc[l, "n_station_events"]),
+                                                                d=int(bt.loc[l, "n_unique_origin_days"]))
+                     for l in labels]
+
+            # A. 충격 판정 비율
+            ax = axes[0]
+            ev, nm = bt["shock_rate_matched"] * 100, bt["match_false_shock_mean"] * 100
+            ax.bar(x - 0.19, ev, 0.36, color=ev_col, label=T["a_event"])
+            ax.bar(x + 0.19, nm, 0.36, color=nm_col, label=T["a_normal"])
+            for xi, (a, b) in enumerate(zip(ev, nm)):
+                ax.text(xi - 0.19, a + 0.4, f"{a:.0f}%", ha="center", va="bottom", fontsize=8.5, color=PAL["text"])
+                ax.text(xi + 0.19, b + 0.4, f"{b:.0f}%", ha="center", va="bottom", fontsize=8.5, color=PAL["text2"])
+                ax.text(xi, max(a, b) + 3.2, T["a_ratio"].format(r=a / b), ha="center", va="bottom",
+                        fontsize=10, fontweight="bold", color=PAL["text"])
+            ax.set_ylim(0, max(ev.max(), nm.max()) * 1.32)
+            ax.set_ylabel(T["a_ylab"])
+            ax.legend(fontsize=8.5, loc="upper right")
+
+            # B. 평균 변화 + 95% CI
+            ax = axes[1]
+            m, lo, hi = bt["cum_pct_mean"] * 100, bt["cum_pct_ci_lo"] * 100, bt["cum_pct_ci_hi"] * 100
+            ax.axhline(0, color=PAL["text2"], lw=1)
+            sig = (hi < 0) | (lo > 0)
+            for xi in x:
+                s = bool(sig.iloc[xi])
+                ax.errorbar(xi, m.iloc[xi], yerr=[[m.iloc[xi] - lo.iloc[xi]], [hi.iloc[xi] - m.iloc[xi]]],
+                            fmt="o", ms=9, color=ev_col, mfc=ev_col if s else "white", mew=2, capsize=5, lw=2,
+                            label=(T["b_sig"] if s else T["b_ns"]))
+                ax.text(xi + 0.12, m.iloc[xi], f"{m.iloc[xi]:+.1f}%", ha="left", va="center", fontsize=9,
+                        color=PAL["text"])
+            h, lb = ax.get_legend_handles_labels()
+            uniq = dict(zip(lb, h))
+            ax.legend([uniq[k] for k in (T["b_sig"], T["b_ns"]) if k in uniq],
+                      [k for k in (T["b_sig"], T["b_ns"]) if k in uniq], fontsize=8.5, loc="lower right")
+            ax.set_xlim(-0.5, len(labels) - 0.5)
+            ax.set_ylim(min(lo.min() * 1.25, -1), max(hi.max(), 0) + 2)
+            ax.set_ylabel(T["b_ylab"])
+
+            # C. 정상일 분포보다 확실히 줄어든 이벤트 비율
+            ax = axes[2]
+            sd = bt["sig_decrease_rate"] * 100
+            ax.bar(x, sd, 0.5, color=ev_col)
+            ax.axhline(5, color=PAL["text"], lw=1.2, ls="--", label=T["c_ref"])
+            ax.legend(fontsize=8.5, loc="upper right")
+            for xi, v in enumerate(sd):
+                ax.text(xi, v + 0.6, f"{v:.0f}%", ha="center", va="bottom", fontsize=8.5, color=PAL["text"])
+            ax.set_ylim(0, sd.max() * 1.2)
+            ax.set_ylabel(T["c_ylab"])
+
+            for ax, key in zip(axes, ["a_title", "b_title", "c_title"]):
+                ax.set_xticks(x, ticks, fontsize=8.5)
+                ax.set_title(T[key], fontsize=11, loc="left", color=PAL["text"])
+                ax.grid(axis="x", visible=False)
+                ax.set_axisbelow(True)
+            fig.suptitle(T["suptitle"], fontsize=12.5, x=0.01, ha="left", color=PAL["text"])
+            fig.text(0.01, -0.06, T["note"], fontsize=8, color=PAL["text2"], ha="left", va="top")
+            fig.tight_layout()
+            fig.savefig(Fd / T["out"]); plt.close(fig)
 
 
 def stage_plot(cfg, P):
@@ -1372,30 +1483,8 @@ def stage_plot(cfg, P):
         ax.legend(fontsize=8)
         fig.savefig(Fd / "fig08_pre_post_covid.png"); plt.close(fig)
 
-    # fig09 이벤트 vs 짝지은 정상일: 충격 판정 비율, 오차율 대비 누적 차이
-    bt = pd.read_csv(R / "event_summary_by_type.csv").set_index("label").reindex(labels)
-    if "match_false_shock_mean" in bt:
-        fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-        x = np.arange(len(labels))
-        axes[0].bar(x - 0.2, bt["shock_rate_matched"], 0.4, color=[LABEL_COLOR[l] for l in labels], label="이벤트")
-        axes[0].bar(x + 0.2, bt["match_false_shock_mean"], 0.4, color=PAL["text2"], alpha=0.5,
-                    label="짝지은 정상일 (같은 시기·역·길이)")
-        for xi, (a, b) in enumerate(zip(bt["shock_rate_matched"], bt["match_false_shock_mean"])):
-            axes[0].text(xi - 0.2, a, f"{a:.0%}", ha="center", va="bottom", fontsize=8)
-            axes[0].text(xi + 0.2, b, f"{b:.0%}", ha="center", va="bottom", fontsize=8, color=PAL["text2"])
-        axes[0].set_xticks(x, labels, fontsize=9)
-        axes[0].set_title("'충격' 판정 비율: 이벤트 vs 정상일", fontsize=10, loc="left")
-        axes[0].legend(fontsize=8)
-        axes[1].bar(x - 0.2, bt["cum_pct_mean"].abs() * 100, 0.4, color=[LABEL_COLOR[l] for l in labels],
-                    label="|이벤트 누적 차이 평균|")
-        axes[1].bar(x + 0.2, bt["match_wape_mean"] * 100, 0.4, color=PAL["text2"], alpha=0.5,
-                    label="짝지은 정상일 오차율 (WAPE)")
-        axes[1].set_xticks(x, labels, fontsize=9)
-        axes[1].set_ylabel("%")
-        axes[1].set_title("효과 크기 vs 같은 상황의 모델 오차 (회색이 더 크면 구분 어려움)", fontsize=10, loc="left")
-        axes[1].legend(fontsize=8)
-        fig.tight_layout()
-        fig.savefig(Fd / "fig09_matched_placebo.png"); plt.close(fig)
+    # fig09 이벤트 vs 짝지은 정상일 (한국어판 + 발표용 영어판)
+    plot_fig09(plt, R, Fd, labels)
 
     # fig10 2025 test: 정상일 성능 train/2024/2025 비교 + 2025 이벤트 vs 2025 정상일
     tf = R / f"event_summary{TEST_SFX}.csv"

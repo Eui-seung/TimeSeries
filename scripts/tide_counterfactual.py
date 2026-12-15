@@ -21,7 +21,8 @@
     - 이벤트마다 같은 역(부족하면 같은 역 유형)·비슷한 시기(연중 ±30일)의 정상일과 짝지어,
       같은 길이에서의 위양성률·오차율·누적 차이 분포와 비교한다. 이벤트 직전 7일 적합도도 따로 잰다.
     - 코로나 기간(또는 다른 가리기)이 입력·예측 구간에 걸리는 이벤트는 주 분석에서 제외한다.
-    - 2025(test)는 --use-test를 줄 때만 예측·평가한다(한 번만).
+    - 2025(test)는 --stage predict --use-test로 2025 창만 따로 예측한다(한 번만, *_test2025 파일).
+      2025 정상일도 같은 규칙으로 뽑아 처음 보는 해의 성능을 재고, 2025 이벤트는 2025 정상일과 짝지어 비교한다.
 
 입력
     data/processed/model_input_53_hourly.csv.gz (또는 저장소 루트의 model_input_53_hourly.csv)
@@ -35,7 +36,9 @@
 실행 (저장소 루트에서)
     python scripts/tide_counterfactual.py --stage all            # 전체
     python scripts/tide_counterfactual.py --stage all --quick    # 6개 역·짧은 학습으로 코드 점검
-    python scripts/tide_counterfactual.py --stage predict --use-test   # 마지막에 2025 포함
+    python scripts/tide_counterfactual.py --stage predict --use-test   # 마지막에 2025만 예측 (한 번만)
+    python scripts/tide_counterfactual.py --stage evaluate             # 2025 예측 파일이 있으면 2025 결과도 냄
+    python scripts/tide_counterfactual.py --stage plot
 """
 from __future__ import annotations
 
@@ -88,7 +91,7 @@ DEFAULT_CFG = dict(
     recovery_consec_bins=6,    # 95% 구간 안에 6시간대 연속 들어오면 '회복'
     # placebo (정상일 가짜 이벤트)
     # 역 x 기간 x 월마다 뽑는 수. 월마다 따로 뽑아 여름(7~8월) 정상일도 확보한다.
-    placebo_per_station_month={"train": 6, "validation": 3},
+    placebo_per_station_month={"train": 6, "validation": 3, "test": 3},
     placebo_match_doy_days=30,   # 이벤트와 짝지을 정상일: 연중 날짜 ±30일
     placebo_match_min_n=20,      # 같은 역 짝이 이보다 적으면 같은 역 유형(group)의 짝을 쓴다 (p값이 0.05 아래로 가려면 19개 이상)
     pre_event_days=7,            # 이벤트 직전 적합도: 이벤트 시작 7일 전에서 예측해 직전 7일과 비교
@@ -98,7 +101,7 @@ DEFAULT_CFG = dict(
 )
 QUICK_OVERRIDE = dict(input_days=7, max_event_days=3, recovery_days=[1, 2], main_recovery_days=1,
                       hidden_size=64, max_steps=60, val_check_steps=20, early_stop_patience_steps=2,
-                      seeds=[1], placebo_per_station_month={"train": 2, "validation": 1},
+                      seeds=[1], placebo_per_station_month={"train": 2, "validation": 1, "test": 1},
                       placebo_match_min_n=3, pre_event_days=3, bootstrap_iter=100, stations=6)
 
 
@@ -370,14 +373,15 @@ def stage_train(cfg, P, accelerator):
 
 
 # ============================================================== 3) predict
-def make_placebo(panel, cfg, meta, ev, rng) -> pd.DataFrame:
+def make_placebo(panel, cfg, meta, ev, rng, splits=("validation", "train"), id_start=1) -> pd.DataFrame:
     """정상일 가짜 이벤트. 실제 이벤트와 같은 조건으로 뽑는다.
 
     - 길이: 주 분석 이벤트의 길이(event_steps_used) 분포에서 뽑는다 (1일로 고정하면 긴 이벤트와 비교가 불공정).
     - 입력 창: 코로나 등 가리기·0값만 없으면 된다. 이전 이벤트는 허용 (실제 이벤트도 대부분 입력에 이전 이벤트가 있음).
     - 확인 구간 = 가짜 이벤트 + 회복 m일(주 분석 m): 이벤트·회복 가리기, 코로나 등 가리기, 0값, 설·추석 ±2일이 없어야 한다.
       (실제 이벤트도 명절과 겹치면 제외한다. 확인 구간 뒤의 예측은 평가에 쓰지 않는다.)
-    - 역 x 기간(train/validation) x 월마다 placebo_per_station_month개씩: 여름 정상일을 확보하기 위함.
+    - 역 x 기간(train/validation/test) x 월마다 placebo_per_station_month개씩: 여름 정상일을 확보하기 위함.
+    - splits: 뽑을 기간. 2025 test 정상일은 --use-test 때만 따로 뽑는다(splits=("test",)).
     """
     stations, T = meta["stations"], meta["T"]
     S = len(stations)
@@ -402,10 +406,13 @@ def make_placebo(panel, cfg, meta, ev, rng) -> pd.DataFrame:
         "validation": (dates >= pd.Timestamp(cfg["valid_start"])) & (dates <= pd.Timestamp(cfg["valid_end"])),
         "train": ((dates >= pd.Timestamp("2015-01-01")) & (dates < pd.Timestamp("2020-02-01")))
                  | ((dates >= POST_COVID_START) & (dates <= pd.Timestamp(cfg["train_end"]))),
+        "test": dates >= pd.Timestamp(cfg["test_start"]),
     }
-    quota = cfg["placebo_per_station_month"]
+    # 예전 run_config에 test 개수가 없을 수 있어 기본값으로 채운다
+    quota = {**DEFAULT_CFG["placebo_per_station_month"], **cfg["placebo_per_station_month"]}
     rows = []
-    for split, sel in periods.items():
+    for split in splits:
+        sel = periods[split]
         base = sel & (origins - I >= 0) & (origins + H <= T)
         cand_all, mon_all = origins[base], months[base]
         for i, s in enumerate(stations):
@@ -421,7 +428,7 @@ def make_placebo(panel, cfg, meta, ev, rng) -> pd.DataFrame:
                     rows.append(dict(station=s, origin_ds=int(cand_all[j]), split=split, month=mth,
                                      event_steps_used=int(L[j]), check_steps=int(C[j])))
     pl = pd.DataFrame(rows)
-    pl["placebo_id"] = np.arange(1, len(pl) + 1)
+    pl["placebo_id"] = np.arange(id_start, id_start + len(pl))
     pl["end_ds"] = pl["origin_ds"] + pl["event_steps_used"] - 1
     pl["origin_date"] = (BASE_DATE + pd.to_timedelta(pl["origin_ds"] // NB, unit="D")).dt.date.astype(str)
     return pl
@@ -519,51 +526,80 @@ def tidy_pred(pred, panel, meta):
     return pred.drop(columns=qcols)
 
 
+# 2025 test 결과 파일 이름 (train·2024 결과와 섞이지 않게 접미사를 붙인다)
+TEST_SFX = "_test2025"
+TEST_PLACEBO_ID_START = 1_000_000  # test placebo id가 train·2024 placebo id와 겹치지 않게
+
+
+def prediction_windows(panel, cfg, meta, ev, test: bool, rng):
+    """예측할 창 세 종류: 이벤트, 이벤트 직전, 정상일(placebo).
+    test=False: train·2024 (주 분석 이벤트 + train·validation 정상일)
+    test=True : 2025만 (test 이벤트 + 그 직전 창 + 2025 정상일)"""
+    evw = ev[ev["include_test"] if test else ev["include_main"]].copy()
+    evw["key"] = "E" + evw["event_id"].astype(str)
+    pw = make_pre_windows(panel, cfg, meta, evw)
+    pw["key"] = "B" + pw["event_id"].astype(str)
+    pl = make_placebo(panel, cfg, meta, ev, rng,
+                      splits=("test",) if test else ("validation", "train"),  # 순서가 바뀌면 표본이 달라짐 (이전 결과 재현)
+                      id_start=TEST_PLACEBO_ID_START if test else 1)
+    pl["key"] = "P" + pl["placebo_id"].astype(str)
+    return evw, pw, pl
+
+
 def stage_predict(cfg, P, use_test):
+    """use_test=False: train·2024 창을 예측한다 (여러 번 돌려도 됨).
+    use_test=True : 2025 창만 예측해 *_test2025 파일로 따로 저장한다 (train·2024 결과는 건드리지 않음).
+                    한 번만: test2025_run_info.json이 있으면 막는다. 이 파일은 예측이 모두 저장된 뒤에 만든다
+                    (중간에 에러가 나면 다시 돌릴 수 있음). evaluate·plot은 이 파일과 상관없이 다시 돌릴 수 있다."""
     from neuralforecast import NeuralForecast
     meta = json.loads((P["cache"] / "meta.json").read_text(encoding="utf-8"))
     panel = pd.read_parquet(P["cache"] / "panel.parquet")
     static_df = pd.read_parquet(P["cache"] / "static.parquet")
     ev = pd.read_csv(P["res"] / "event_list_used.csv")
-    if use_test:
-        # 07번 노트북과 같은 규칙: 2025 test는 한 번만. 기록 파일이 있으면 막는다
-        guard = P["res"] / "test2025_run_info.json"
-        if guard.exists():
-            raise SystemExit(f"2025 test는 이미 실행됨 ({guard}). 다시 돌리려면 이 파일을 지우고 이유를 기록할 것.")
-        guard.write_text(json.dumps(dict(run_at=time.strftime("%Y-%m-%d %H:%M:%S"), seeds=cfg["seeds"]),
-                                    ensure_ascii=False), encoding="utf-8")
+    guard = P["res"] / "test2025_run_info.json"
+    if use_test and guard.exists():
+        # 07번 노트북과 같은 규칙: 2025 test는 한 번만
+        raise SystemExit(f"2025 test 예측은 이미 실행됨 ({guard}). evaluate·plot은 그냥 다시 돌리면 된다. "
+                         "예측을 다시 하려면 이 파일을 지우고 이유를 기록할 것.")
     nf_list = [NeuralForecast.load(path=str(P["model"] / f"seed{s}")) for s in cfg["seeds"]]
-    rng = np.random.default_rng(2024)
+    # 정상일 표본: train·2024는 이전과 같은 seed, 2025는 별도 seed (train·2024 표본이 바뀌지 않게)
+    rng = np.random.default_rng(2025 if use_test else 2024)
+    sfx = TEST_SFX if use_test else ""
+    evw, pw, pl = prediction_windows(panel, cfg, meta, ev, use_test, rng)
 
-    sel = ev["include_main"] | (ev["include_test"] & use_test)
-    evw = ev[sel].copy()
-    evw["key"] = "E" + evw["event_id"].astype(str)
-    log(f"predict events: {len(evw)} windows")
+    log(f"predict events{sfx}: {len(evw)} windows")
     pe = predict_windows(nf_list, evw[["key", "station", "origin_ds"]], panel, static_df, cfg, meta)
     pe = attach_actuals(pe, evw.rename(columns={"event_id": "wid"}), panel, meta, "event")
-    pe.to_parquet(P["cache"] / "pred_events.parquet", index=False)
 
     # 이벤트 직전 적합도: 이벤트 시작 pre_event_days일 전에서 예측
-    pw = make_pre_windows(panel, cfg, meta, evw)
-    pw["key"] = "B" + pw["event_id"].astype(str)
-    pw.to_csv(P["res"] / "pre_event_list.csv", index=False, encoding="utf-8-sig")
-    log(f"predict pre-event: {len(pw)} windows")
+    log(f"predict pre-event{sfx}: {len(pw)} windows")
     pb = predict_windows(nf_list, pw[["key", "station", "origin_ds"]], panel, static_df, cfg, meta)
     pb = attach_actuals(pb, pw.rename(columns={"event_id": "wid"}), panel, meta, "pre_event")
-    pb.to_parquet(P["cache"] / "pred_pre.parquet", index=False)
 
-    pl = make_placebo(panel, cfg, meta, ev, rng)
-    pl["key"] = "P" + pl["placebo_id"].astype(str)
-    pl.to_csv(P["res"] / "placebo_list.csv", index=False, encoding="utf-8-sig")
-    log(f"predict placebo: {len(pl)} windows (월별: {pl.groupby('month').size().to_dict()})")
+    log(f"predict placebo{sfx}: {len(pl)} windows (월별: {pl.groupby('month').size().to_dict()})")
     pp = predict_windows(nf_list, pl[["key", "station", "origin_ds"]], panel, static_df, cfg, meta)
     pp = attach_actuals(pp, pl.rename(columns={"placebo_id": "wid"}), panel, meta, "placebo")
-    pp.to_parquet(P["cache"] / "pred_placebo.parquet", index=False)
 
+    # 저장은 예측이 모두 끝난 뒤에 한꺼번에
+    pe.to_parquet(P["cache"] / f"pred_events{sfx}.parquet", index=False)
+    pw.to_csv(P["res"] / f"pre_event_list{sfx}.csv", index=False, encoding="utf-8-sig")
+    pb.to_parquet(P["cache"] / f"pred_pre{sfx}.parquet", index=False)
+    pl.to_csv(P["res"] / f"placebo_list{sfx}.csv", index=False, encoding="utf-8-sig")
+    pp.to_parquet(P["cache"] / f"pred_placebo{sfx}.parquet", index=False)
     # 팀 공통 형식 (SARIMAX·LightGBM과 같은 열)
     shared = pe[["station", "wid", "date", "time_bin", "step", "phase", "y", "yhat", "lo80", "hi80", "lo95", "hi95"]]
     shared = shared.rename(columns={"wid": "event_id"})
-    shared.to_csv(P["res"] / "tide_event_predictions.csv.gz", index=False, encoding="utf-8-sig")
+    shared.to_csv(P["res"] / f"tide_event_predictions{sfx}.csv.gz", index=False, encoding="utf-8-sig")
+    if use_test:
+        # 판정 기준을 함께 기록: 결과를 본 뒤에 기준을 바꾸지 않았음을 남긴다
+        frozen = {k: cfg[k] for k in ["shock_consec_bins", "recovery_consec_bins", "main_recovery_days",
+                                      "recovery_days", "max_event_days", "input_days", "levels",
+                                      "placebo_per_station_month", "placebo_match_doy_days",
+                                      "placebo_match_min_n", "pre_event_days", "seeds"]}
+        guard.write_text(json.dumps(dict(run_at=time.strftime("%Y-%m-%d %H:%M:%S"), n_events=int(len(evw)),
+                                         n_pre=int(len(pw)), n_placebo=int(len(pl)), frozen_settings=frozen),
+                                    ensure_ascii=False, indent=2), encoding="utf-8")
+        log(f"2025 test 예측 저장 완료, 실행 기록: {guard}")
     log("predict done")
 
 
@@ -676,10 +712,11 @@ def first_run_end(b: np.ndarray, k: int) -> int:
     return 10 ** 9
 
 
-def match_events_to_placebo(em: pd.DataFrame, pm: pd.DataFrame, pp: pd.DataFrame, cfg) -> pd.DataFrame:
+def match_events_to_placebo(em: pd.DataFrame, pm: pd.DataFrame, pp: pd.DataFrame, cfg,
+                            splits=("train", "validation")) -> pd.DataFrame:
     """이벤트마다 비슷한 조건의 정상일(placebo)을 짝지어, '이 이벤트와 같은 상황에서 모델이 얼마나 틀리는가'를 붙인다.
 
-    짝 조건: train·validation placebo 중 연중 날짜가 ±placebo_match_doy_days일 안이고,
+    짝 조건: splits 기간의 placebo 중 연중 날짜가 ±placebo_match_doy_days일 안이고,
              확인 구간이 이벤트 길이 이상인 것 (그래서 placebo도 이벤트와 같은 길이로 잘라 잰다).
     같은 역 짝이 placebo_match_min_n개 이상이면 같은 역, 아니면 같은 역 유형(group)의 짝을 쓴다 (match_level).
 
@@ -697,7 +734,9 @@ def match_events_to_placebo(em: pd.DataFrame, pm: pd.DataFrame, pp: pd.DataFrame
     Hmax = int(pp["step"].max()) + 1
     # placebo별 step 배열 (확인 구간 밖은 NaN)
     def piv(col):
-        return pp.pivot(index="wid", columns="step", values=col).reindex(index=pid, columns=range(Hmax)).values
+        # copy=True: pandas 3(copy-on-write)에서는 .values가 읽기 전용이라 아래에서 NaN을 넣을 수 없다
+        return pp.pivot(index="wid", columns="step", values=col).reindex(
+            index=pid, columns=range(Hmax)).to_numpy(dtype=float, copy=True)
     Y, YH, LO = piv("y"), piv("yhat"), piv("lo95")
     C = pm["check_steps"].values
     out_of_check = np.arange(Hmax)[None, :] >= C[:, None]
@@ -709,15 +748,15 @@ def match_events_to_placebo(em: pd.DataFrame, pm: pd.DataFrame, pp: pd.DataFrame
     below = np.nan_to_num(Y < LO).astype(bool) & ~out_of_check
     fs_end = np.array([first_run_end(b, k) for b in below])  # 이 step까지 보면 '충격' 판정
 
-    ok_split = pm["split"].isin(["train", "validation"]).values
-    doy_p = pd.to_datetime(pm["origin_date"]).dt.dayofyear.values
+    ok_split = pm["split"].isin(list(splits)).values
+    doy_p = pd.to_datetime(pm["origin_date"]).dt.day_of_year.values
     st_p, grp_p = pm["station"].values, pm["group"].values
     W, nmin = cfg["placebo_match_doy_days"], cfg["placebo_match_min_n"]
 
     rows = []
     for r in em.itertuples():
         L = int(r.event_steps_used)
-        dd = np.abs(doy_p - pd.Timestamp(r.origin_date).dayofyear)
+        dd = np.abs(doy_p - pd.Timestamp(r.origin_date).day_of_year)
         base = ok_split & (np.minimum(dd, 365 - dd) <= W) & (C >= L)
         M = base & (st_p == r.station)
         level = "station"
@@ -778,67 +817,9 @@ def cluster_boot(df, col, cluster, n_iter, rng):
     return float(np.percentile(stats, 2.5)), float(np.percentile(stats, 97.5))
 
 
-def stage_evaluate(cfg, P):
-    rng = np.random.default_rng(7)
-    ev = pd.read_csv(P["res"] / "event_list_used.csv")
-    pe = pd.read_parquet(P["cache"] / "pred_events.parquet")
-    pp = pd.read_parquet(P["cache"] / "pred_placebo.parquet")
-    pl = pd.read_csv(P["res"] / "placebo_list.csv")
+def summarize_by_type(main: pd.DataFrame, cfg, rng) -> pd.DataFrame:
+    """유형별 충격·회복 요약 + 짝지은 정상일 비교 + 이벤트 직전 적합도."""
     mrec = cfg["main_recovery_days"]
-
-    log("event metrics")
-    # 이벤트 창에는 정확도(wape·coverage)를 내지 않는다: 이벤트 구간의 '실제-기준선' 차이는 효과이지 모델 오차가 아님
-    em = pd.DataFrame([dict(event_id=w, **window_metrics(g, cfg)) for w, g in pe.groupby("wid")])
-    em = ev.merge(em, on="event_id", how="inner")
-
-    # 이벤트 직전 적합도 (이벤트 시작 pre_event_days일 전에서 예측해 직전 기간과 비교)
-    pre_f = P["cache"] / "pred_pre.parquet"
-    if pre_f.exists():
-        log("pre-event fit")
-        pb = pd.read_parquet(pre_f)
-        pw = pd.read_csv(P["res"] / "pre_event_list.csv")
-        bm = pd.DataFrame([dict(event_id=w, **window_metrics(g, cfg, accuracy=True)) for w, g in pb.groupby("wid")])
-        bm = bm[["event_id", "wape_all", "bias_all", "cover95", "shock_detected", "surge_detected"]].rename(columns={
-            "wape_all": "pre_wape", "bias_all": "pre_bias", "cover95": "pre_cover95",
-            "shock_detected": "pre_shock", "surge_detected": "pre_surge"})
-        bm = pw[["event_id", "pre_clean", "pre_has_event"]].merge(bm, on="event_id", how="inner")
-        em = em.merge(bm, on="event_id", how="left")
-
-    log("placebo metrics")
-    pm = pd.DataFrame([dict(placebo_id=w, **window_metrics(g, cfg, accuracy=True)) for w, g in pp.groupby("wid")])
-    pm = pl.merge(pm, on="placebo_id", how="inner")
-    pm = pm.merge(ev.drop_duplicates("station")[["station", "group"]], on="station", how="left")
-    pm["length_days"] = np.ceil(pm["event_steps_used"] / NB).astype(int)
-    pm.to_csv(P["res"] / "placebo_metrics.csv", index=False, encoding="utf-8-sig")
-
-    # 이벤트마다 짝지은 정상일과 비교 (같은 역 또는 같은 역 유형, 연중 ±N일, 같은 길이)
-    log("match events to placebo")
-    em = match_events_to_placebo(em, pm, pp, cfg)
-    em.to_csv(P["res"] / "event_metrics.csv", index=False, encoding="utf-8-sig")
-
-    # placebo 요약: 정확도, coverage, 위양성률
-    agg = dict(n=("placebo_id", "size"), wape_day1=("wape_day1", "mean"),
-               wape_all=("wape_all", "mean"), mape_all=("mape_all", "mean"), bias_all=("bias_all", "mean"),
-               cover80=("cover80", "mean"), cover95=("cover95", "mean"),
-               false_shock_rate=("shock_detected", "mean"), false_surge_rate=("surge_detected", "mean"),
-               interval_width95=("interval_width95", "mean"))
-    acc = pm.groupby("split").agg(**agg).reset_index()
-    acc.to_csv(P["res"] / "placebo_accuracy.csv", index=False, encoding="utf-8-sig")
-    accg = pm.groupby(["split", "group"]).agg(n=("placebo_id", "size"), wape_day1=("wape_day1", "mean"),
-                                              cover95=("cover95", "mean"),
-                                              false_shock_rate=("shock_detected", "mean")).reset_index()
-    accg.to_csv(P["res"] / "placebo_accuracy_by_group.csv", index=False, encoding="utf-8-sig")
-    # 월별 (계절마다 기준선 품질이 다르다: 여름 이벤트는 여름 정상일과 비교해야 함)
-    accm = pm.groupby(["split", "month"]).agg(**agg).reset_index()
-    accm.to_csv(P["res"] / "placebo_accuracy_by_month.csv", index=False, encoding="utf-8-sig")
-    # 길이별 위양성률 (가짜 이벤트가 길수록 '충격' 판정 기회가 많다)
-    accl = pm.groupby(["split", "length_days"]).agg(n=("placebo_id", "size"),
-                                                    false_shock_rate=("shock_detected", "mean"),
-                                                    false_surge_rate=("surge_detected", "mean")).reset_index()
-    accl.to_csv(P["res"] / "placebo_false_shock_by_length.csv", index=False, encoding="utf-8-sig")
-
-    # 이벤트 요약 (유형별) — 주 분석 = include_main
-    main = em[em["include_main"]]
     rows = []
     for lab, g in main.groupby("label"):
         lo, hi = cluster_boot(g, "cum_pct", "origin_date", cfg["bootstrap_iter"], rng)
@@ -857,22 +838,86 @@ def stage_evaluate(cfg, P):
                          flagged_compound=g["flag_compound"].mean(),
                          seed_sd_pct=(g["median_seed_sd"]).mean(),
                          **matched_summary(g)))
-    by_type = pd.DataFrame(rows)
+    return pd.DataFrame(rows)
+
+
+def event_and_pre_metrics(ev, pe, pb, pw, cfg) -> pd.DataFrame:
+    """이벤트별 충격·회복 지표 + 이벤트 직전 적합도."""
+    # 이벤트 창에는 정확도(wape·coverage)를 내지 않는다: 이벤트 구간의 '실제-기준선' 차이는 효과이지 모델 오차가 아님
+    em = pd.DataFrame([dict(event_id=w, **window_metrics(g, cfg)) for w, g in pe.groupby("wid")])
+    em = ev.merge(em, on="event_id", how="inner")
+    if pb is not None:
+        bm = pd.DataFrame([dict(event_id=w, **window_metrics(g, cfg, accuracy=True)) for w, g in pb.groupby("wid")])
+        bm = bm[["event_id", "wape_all", "bias_all", "cover95", "shock_detected", "surge_detected"]].rename(columns={
+            "wape_all": "pre_wape", "bias_all": "pre_bias", "cover95": "pre_cover95",
+            "shock_detected": "pre_shock", "surge_detected": "pre_surge"})
+        bm = pw[["event_id", "pre_clean", "pre_has_event"]].merge(bm, on="event_id", how="inner")
+        em = em.merge(bm, on="event_id", how="left")
+    return em
+
+
+def placebo_metrics(pp, pl, ev, cfg) -> pd.DataFrame:
+    pm = pd.DataFrame([dict(placebo_id=w, **window_metrics(g, cfg, accuracy=True)) for w, g in pp.groupby("wid")])
+    pm = pl.merge(pm, on="placebo_id", how="inner")
+    pm = pm.merge(ev.drop_duplicates("station")[["station", "group"]], on="station", how="left")
+    pm["length_days"] = np.ceil(pm["event_steps_used"] / NB).astype(int)
+    return pm
+
+
+PLACEBO_AGG = dict(n=("placebo_id", "size"), wape_day1=("wape_day1", "mean"),
+                   wape_all=("wape_all", "mean"), mape_all=("mape_all", "mean"), bias_all=("bias_all", "mean"),
+                   cover80=("cover80", "mean"), cover95=("cover95", "mean"),
+                   false_shock_rate=("shock_detected", "mean"), false_surge_rate=("surge_detected", "mean"),
+                   interval_width95=("interval_width95", "mean"))
+
+
+def stage_evaluate(cfg, P):
+    rng = np.random.default_rng(7)
+    ev = pd.read_csv(P["res"] / "event_list_used.csv")
+    pe = pd.read_parquet(P["cache"] / "pred_events.parquet")
+    pp = pd.read_parquet(P["cache"] / "pred_placebo.parquet")
+    pl = pd.read_csv(P["res"] / "placebo_list.csv")
+    mrec = cfg["main_recovery_days"]
+
+    log("event metrics")
+    pre_f = P["cache"] / "pred_pre.parquet"
+    pb = pd.read_parquet(pre_f) if pre_f.exists() else None
+    pw = pd.read_csv(P["res"] / "pre_event_list.csv") if pre_f.exists() else None
+    em = event_and_pre_metrics(ev, pe, pb, pw, cfg)
+
+    log("placebo metrics")
+    pm = placebo_metrics(pp, pl, ev, cfg)
+    pm.to_csv(P["res"] / "placebo_metrics.csv", index=False, encoding="utf-8-sig")
+
+    # 이벤트마다 짝지은 정상일과 비교 (같은 역 또는 같은 역 유형, 연중 ±N일, 같은 길이)
+    log("match events to placebo")
+    em = match_events_to_placebo(em, pm, pp, cfg)
+    em.to_csv(P["res"] / "event_metrics.csv", index=False, encoding="utf-8-sig")
+
+    # placebo 요약: 정확도, coverage, 위양성률
+    agg = PLACEBO_AGG
+    acc = pm.groupby("split").agg(**agg).reset_index()
+    acc.to_csv(P["res"] / "placebo_accuracy.csv", index=False, encoding="utf-8-sig")
+    accg = pm.groupby(["split", "group"]).agg(n=("placebo_id", "size"), wape_day1=("wape_day1", "mean"),
+                                              cover95=("cover95", "mean"),
+                                              false_shock_rate=("shock_detected", "mean")).reset_index()
+    accg.to_csv(P["res"] / "placebo_accuracy_by_group.csv", index=False, encoding="utf-8-sig")
+    # 월별 (계절마다 기준선 품질이 다르다: 여름 이벤트는 여름 정상일과 비교해야 함)
+    accm = pm.groupby(["split", "month"]).agg(**agg).reset_index()
+    accm.to_csv(P["res"] / "placebo_accuracy_by_month.csv", index=False, encoding="utf-8-sig")
+    # 길이별 위양성률 (가짜 이벤트가 길수록 '충격' 판정 기회가 많다)
+    accl = pm.groupby(["split", "length_days"]).agg(n=("placebo_id", "size"),
+                                                    false_shock_rate=("shock_detected", "mean"),
+                                                    false_surge_rate=("surge_detected", "mean")).reset_index()
+    accl.to_csv(P["res"] / "placebo_false_shock_by_length.csv", index=False, encoding="utf-8-sig")
+
+    # 이벤트 요약 (유형별) — 주 분석 = include_main
+    main = em[em["include_main"]]
+    by_type = summarize_by_type(main, cfg, rng)
     fp = acc.set_index("split")["false_shock_rate"].to_dict()
     by_type["placebo_false_shock_rate_train"] = fp.get("train", np.nan)
     by_type["placebo_false_shock_rate_valid"] = fp.get("validation", np.nan)
     by_type.to_csv(P["res"] / "event_summary_by_type.csv", index=False, encoding="utf-8-sig")
-
-    # 2025 test 이벤트 (--use-test로 예측했을 때만)
-    test = em[em["include_test"]]
-    if len(test):
-        tsum = test.groupby("label").agg(n_station_events=("event_id", "size"),
-                                         n_unique_origin_days=("origin_date", "nunique"),
-                                         shock_rate=("shock_detected", "mean"), cum_pct_mean=("cum_pct", "mean"),
-                                         daily_net_pct_mean=("daily_net_pct", "mean"),
-                                         match_false_shock_mean=("match_false_shock", "mean"),
-                                         match_wape_mean=("match_wape", "mean")).reset_index()
-        tsum.to_csv(P["res"] / "event_summary_test2025.csv", index=False, encoding="utf-8-sig")
 
     # 역 유형별
     rows = []
@@ -919,6 +964,7 @@ def stage_evaluate(cfg, P):
                                              count=("gap", "size")).reset_index()
     traj["mean"] = traj["gap"] / traj["yhat"]
     traj.to_csv(P["res"] / "event_trajectory.csv", index=False, encoding="utf-8-sig")
+    pp_raw = pp  # 2025 test 이벤트를 train·2024 정상일과도 짝짓기 위해 남겨 둔다
     pp = pp.merge(pl[["placebo_id", "split"]], left_on="wid", right_on="placebo_id", how="left")
     pp = pp[pp["step"] < pp["C"]]  # placebo 확인 구간 밖은 이벤트가 섞일 수 있어 뺀다
     pp["pct"] = (pp["y"] / np.maximum(pp["yhat"], 1) - 1).clip(-1, 3)
@@ -948,7 +994,89 @@ def stage_evaluate(cfg, P):
     pd.concat(rows).to_csv(P["res"] / "placebo_band_by_label.csv", index=False, encoding="utf-8-sig")
 
     write_summary(cfg, P, acc, by_type, em)
+    if (P["cache"] / f"pred_events{TEST_SFX}.parquet").exists():
+        evaluate_test(cfg, P, ev, pm, pp_raw, acc)
     log("evaluate done")
+
+
+def evaluate_test(cfg, P, ev, pm_tv, pp_tv, acc_tv):
+    """2025 test 평가. train·2024와 같은 표를 *_test2025 파일로 따로 낸다.
+    이벤트의 주 비교 기준은 2025 정상일(둘 다 모델이 처음 보는 해). train·2024 정상일과 짝지은 결과는 tv_ 열로 참고."""
+    log("evaluate 2025 test")
+    rng = np.random.default_rng(2025)
+    R, Cc, S = P["res"], P["cache"], TEST_SFX
+    pe = pd.read_parquet(Cc / f"pred_events{S}.parquet")
+    pb = pd.read_parquet(Cc / f"pred_pre{S}.parquet")
+    pw = pd.read_csv(R / f"pre_event_list{S}.csv")
+    pp = pd.read_parquet(Cc / f"pred_placebo{S}.parquet")
+    pl = pd.read_csv(R / f"placebo_list{S}.csv")
+
+    pm = placebo_metrics(pp, pl, ev, cfg)
+    pm.to_csv(R / f"placebo_metrics{S}.csv", index=False, encoding="utf-8-sig")
+    em = event_and_pre_metrics(ev, pe, pb, pw, cfg)
+    em = match_events_to_placebo(em, pm, pp, cfg, splits=("test",))
+    # 참고: train·2024 정상일과 짝지은 결과 (모델이 본 해의 정상일이라 오차를 작게 잡을 수 있음)
+    tv = match_events_to_placebo(em[["event_id", "station", "group", "origin_date", "event_steps_used", "cum_pct"]],
+                                 pm_tv, pp_tv, cfg)
+    tv = tv.drop(columns=["station", "group", "origin_date", "event_steps_used", "cum_pct"]).add_prefix("tv_")
+    em = em.merge(tv.rename(columns={"tv_event_id": "event_id"}), on="event_id", how="left")
+    em.to_csv(R / f"event_metrics{S}.csv", index=False, encoding="utf-8-sig")
+
+    # 정상일 성능: train·2024·2025를 한 표로
+    acc_t = pm.groupby("split").agg(**PLACEBO_AGG).reset_index()
+    acc_all = pd.concat([acc_tv, acc_t], ignore_index=True)
+    acc_all.to_csv(R / f"placebo_accuracy{S}.csv", index=False, encoding="utf-8-sig")
+    pm.groupby("month").agg(**PLACEBO_AGG).reset_index().to_csv(
+        R / f"placebo_accuracy_by_month{S}.csv", index=False, encoding="utf-8-sig")
+    pm.groupby("length_days").agg(n=("placebo_id", "size"), false_shock_rate=("shock_detected", "mean"),
+                                  false_surge_rate=("surge_detected", "mean")).reset_index().to_csv(
+        R / f"placebo_false_shock_by_length{S}.csv", index=False, encoding="utf-8-sig")
+
+    by_type = summarize_by_type(em, cfg, rng)
+    tvs = []
+    for lab, g in em.groupby("label"):
+        m = g[g["tv_match_n"].fillna(0) > 0]
+        tvs.append(dict(label=lab, tv_match_false_shock_mean=m["tv_match_false_shock"].mean(),
+                        tv_match_wape_mean=m["tv_match_wape"].mean(),
+                        tv_sig_decrease_rate=(m["tv_match_p_low"].dropna() <= 0.05).mean()
+                        if m["tv_match_p_low"].notna().any() else np.nan))
+    by_type = by_type.merge(pd.DataFrame(tvs), on="label", how="left")
+    by_type["placebo_false_shock_rate_test"] = float(pm["shock_detected"].mean()) if len(pm) else np.nan
+    by_type.to_csv(R / f"event_summary{S}.csv", index=False, encoding="utf-8-sig")
+    write_test_summary(cfg, P, acc_all, by_type, pm)
+
+
+def write_test_summary(cfg, P, acc_all, by_type, pm):
+    """summary.txt 끝에 '4. 2025 test' 섹션을 붙인다 (evaluate를 다시 돌리면 summary.txt가 새로 쓰이므로 중복되지 않음)."""
+    L = ["", "=" * 100, "4. 2025 test (모델이 처음 보는 해. 판정 기준은 test 실행 전에 고정, test2025_run_info.json 참고)", ""]
+    L.append("4a. 정상일(placebo) 성능: train / 2024 / 2025")
+    L.append(acc_all.round(4).to_string(index=False))
+    L.append("")
+    L.append("4b. 2025 월별 정상일")
+    L.append(pm.groupby("month").agg(n=("placebo_id", "size"), wape_day1=("wape_day1", "mean"),
+                                     cover95=("cover95", "mean"),
+                                     false_shock_rate=("shock_detected", "mean")).round(3).reset_index()
+             .to_string(index=False))
+    L.append("")
+    L.append("4c. 2025 이벤트 유형별 충격 (짝 = 2025 정상일, tv_ = train·2024 정상일과 짝지은 참고값)")
+    cols = [c for c in ["label", "n_station_events", "n_unique_origin_days", "shock_rate", "match_false_shock_mean",
+                        "tv_match_false_shock_mean", "cum_pct_mean", "cum_pct_ci_lo", "cum_pct_ci_hi",
+                        "match_wape_mean", "sig_decrease_rate", "tv_sig_decrease_rate", "match_n_median",
+                        "rec_hours_median", "rec_censored_rate"] if c in by_type]
+    L.append(by_type[cols].round(3).to_string(index=False))
+    if "pre_wape_mean" in by_type:
+        L.append("")
+        L.append(f"4d. 2025 이벤트 직전 {cfg['pre_event_days']}일 적합도")
+        cols = ["label", "pre_n", "pre_wape_mean", "pre_bias_mean", "pre_cover95_mean", "pre_shock_rate",
+                "pre_has_event_rate"]
+        L.append(by_type[cols].round(3).to_string(index=False))
+    L.append("")
+    L.append("읽는 법: 4a에서 2025 정상일 성능이 train·2024와 비슷하면 모델이 새 해에도 통한다는 뜻.")
+    L.append("  2025 정상일은 역 x 월 3개라 같은 역 짝이 부족해 대부분 같은 역 유형(group) 단위로 짝지어진다.")
+    L.append("  2025 이벤트는 수가 적어(유형별 표 3. 제외·표시 현황의 test 열) 유형별 결과는 참고용으로 읽는다.")
+    f = P["res"] / "summary.txt"
+    f.write_text(f.read_text(encoding="utf-8") + "\n".join(L), encoding="utf-8")
+    print("\n".join(L))
 
 
 def write_summary(cfg, P, acc, by_type, em):
@@ -997,7 +1125,8 @@ def write_summary(cfg, P, acc, by_type, em):
     L.append("- cum_pct: 이벤트 구간 (실제-기준선)/기준선 합. 음수 = 이용객 감소. CI는 같은 날 시작한 이벤트를 묶은 cluster bootstrap 95%.")
     L.append("- shock_rate는 placebo 위양성률보다 뚜렷이 높아야 '충격이 있다'고 말할 수 있다. 비교 기준은 전체 위양성률보다")
     L.append("  2b의 match_false_shock_mean(같은 시기·역·길이의 정상일 위양성률)이 더 공정하다 (shock_rate_matched와 비교).")
-    L.append("- match_wape_mean: 이 유형의 이벤트와 같은 상황의 정상일에서 모델의 보통 오차. |cum_pct_mean|이 이보다 작으면 효과를 오차와 구분하기 어렵다.")
+    L.append("- match_wape_mean: 이 유형의 이벤트와 같은 상황의 정상일에서 모델의 보통 오차(이벤트 하나의 시간대별 절대 오차).")
+    L.append("  이벤트 하나의 cum_pct가 이보다 작으면 그 이벤트만으로는 판단하기 어렵다. 평균 효과가 있는지는 cum_pct_mean의 CI로 판단한다.")
     L.append("- sig_decrease_rate: 이벤트 cum_pct가 짝지은 정상일 분포의 하위 5%보다 낮은 비율. 효과가 없으면 약 5%.")
     L.append("- 2c: 이벤트 직전에도 기준선이 크게 어긋나면(pre_shock, 큰 pre_bias) 그 이벤트의 충격 추정도 믿기 어렵다.")
     L.append("  pre_has_event_rate = 직전 기간에 다른 이벤트(또는 그 회복 구간)가 있던 비율 (폭염 연속 등).")
@@ -1056,6 +1185,116 @@ def setup_mpl():
     return plt
 
 
+FIG09_TEXT = {
+    "ko": dict(
+        names={"폭염 주의보급": "폭염 주의보급", "폭염 경보급": "폭염 경보급", "한파 주의보급": "한파 주의보급",
+               "호우 주의보급": "호우 주의보급", "호우 경보급": "호우 경보급"},
+        n_fmt="n={n}\n({d}일)",
+        suptitle="이벤트 vs 짝지은 정상일 (같은 역 또는 같은 역 유형, 연중 ±30일, 같은 길이)",
+        a_title="A. '충격'으로 판정된 이벤트 비율", a_ylab="'충격'으로 판정된 비율 (%)",
+        a_event="실제 이벤트", a_normal="짝지은 정상일 (효과 0일 때의 오판)", a_ratio="×{r:.1f}",
+        b_title="B. 이벤트 기간 이용객 변화 평균", b_ylab="(실제 - 기준선) / 기준선 (%)",
+        b_sig="95% CI가 0을 포함하지 않음", b_ns="95% CI가 0을 포함",
+        c_title="C. 정상일 분포 하위 5%보다 더 줄어든 이벤트", c_ylab="이벤트 비율 (%)",
+        c_ref="효과가 없을 때 기대값 (5%)",
+        note="A: 실제가 95% 예측구간 아래로 2시간대 연속이면 '충격'. 정상일 막대는 같은 판정을 평범한 날에 적용한 값(위양성). "
+             "×는 이벤트/정상일 배수.\nB: 같은 날 시작한 이벤트를 묶은 cluster bootstrap 95% CI. "
+             "C: 이벤트마다 자기 짝 정상일들의 변화율 분포와 비교 (단측 p ≤ 0.05).",
+        font=None, out="fig09_matched_placebo.png"),
+    "en": dict(
+        names={"폭염 주의보급": "Heatwave\nadvisory", "폭염 경보급": "Heatwave\nwarning",
+               "한파 주의보급": "Cold wave\nadvisory", "호우 주의보급": "Heavy rain\nadvisory",
+               "호우 경보급": "Heavy rain\nwarning"},
+        n_fmt="n={n}\n({d} days)",
+        suptitle="Extreme-weather events vs matched normal days (same station or station type, ±30 days of year, same length)",
+        a_title="A. Share of events flagged as a 'shock'", a_ylab="Flagged as a 'shock' (%)",
+        a_event="Weather events", a_normal="Matched normal days (false alarms)", a_ratio="×{r:.1f}",
+        b_title="B. Average ridership change during the event", b_ylab="(Actual − baseline) / baseline (%)",
+        b_sig="95% CI excludes 0", b_ns="95% CI includes 0",
+        c_title="C. Events with a drop beyond normal-day noise", c_ylab="Share of events (%)",
+        c_ref="Expected with no effect (5%)",
+        note="A: 'shock' = actual below the 95% prediction interval for 2 consecutive time bins; the grey bar applies "
+             "the same rule to normal days. × = event / normal-day ratio.\nB: cluster bootstrap 95% CI "
+             "(events starting on the same day resampled together). C: each event's change compared with "
+             "its own matched normal days (one-sided p ≤ 0.05).",
+        font=["Arial", "DejaVu Sans"], out="fig09_matched_placebo_en.png"),
+}
+
+
+def plot_fig09(plt, R, Fd, labels):
+    """fig09: 이벤트 vs 짝지은 정상일.
+    A 충격 판정 비율(이벤트 vs 정상일 위양성), B 평균 변화와 95% CI, C 정상일 분포보다 확실히 줄어든 비율.
+    이전 판의 '|평균 변화| vs 정상일 WAPE' 비교는 쓰지 않는다: 수백 개 이벤트의 평균을 이벤트 하나의
+    시간대별 절대 오차와 비교한 것이라, 평균 효과가 있는지(B의 CI)와 다른 질문에 답한다."""
+    bt = pd.read_csv(R / "event_summary_by_type.csv").set_index("label").reindex(labels)
+    if "match_false_shock_mean" not in bt:
+        return
+    ev_col, nm_col = PAL["blue"], "#b3b3b3"
+    x = np.arange(len(labels))
+    for lang, T in FIG09_TEXT.items():
+        rc = {"font.family": T["font"]} if T["font"] else {}
+        with plt.rc_context(rc):
+            fig, axes = plt.subplots(1, 3, figsize=(16, 5.2))
+            ticks = [f"{T['names'][l]}\n" + T["n_fmt"].format(n=int(bt.loc[l, "n_station_events"]),
+                                                                d=int(bt.loc[l, "n_unique_origin_days"]))
+                     for l in labels]
+
+            # A. 충격 판정 비율
+            ax = axes[0]
+            ev, nm = bt["shock_rate_matched"] * 100, bt["match_false_shock_mean"] * 100
+            ax.bar(x - 0.19, ev, 0.36, color=ev_col, label=T["a_event"])
+            ax.bar(x + 0.19, nm, 0.36, color=nm_col, label=T["a_normal"])
+            for xi, (a, b) in enumerate(zip(ev, nm)):
+                ax.text(xi - 0.19, a + 0.4, f"{a:.0f}%", ha="center", va="bottom", fontsize=8.5, color=PAL["text"])
+                ax.text(xi + 0.19, b + 0.4, f"{b:.0f}%", ha="center", va="bottom", fontsize=8.5, color=PAL["text2"])
+                ax.text(xi, max(a, b) + 3.2, T["a_ratio"].format(r=a / b), ha="center", va="bottom",
+                        fontsize=10, fontweight="bold", color=PAL["text"])
+            ax.set_ylim(0, max(ev.max(), nm.max()) * 1.32)
+            ax.set_ylabel(T["a_ylab"])
+            ax.legend(fontsize=8.5, loc="upper right")
+
+            # B. 평균 변화 + 95% CI
+            ax = axes[1]
+            m, lo, hi = bt["cum_pct_mean"] * 100, bt["cum_pct_ci_lo"] * 100, bt["cum_pct_ci_hi"] * 100
+            ax.axhline(0, color=PAL["text2"], lw=1)
+            sig = (hi < 0) | (lo > 0)
+            for xi in x:
+                s = bool(sig.iloc[xi])
+                ax.errorbar(xi, m.iloc[xi], yerr=[[m.iloc[xi] - lo.iloc[xi]], [hi.iloc[xi] - m.iloc[xi]]],
+                            fmt="o", ms=9, color=ev_col, mfc=ev_col if s else "white", mew=2, capsize=5, lw=2,
+                            label=(T["b_sig"] if s else T["b_ns"]))
+                ax.text(xi + 0.12, m.iloc[xi], f"{m.iloc[xi]:+.1f}%", ha="left", va="center", fontsize=9,
+                        color=PAL["text"])
+            h, lb = ax.get_legend_handles_labels()
+            uniq = dict(zip(lb, h))
+            ax.legend([uniq[k] for k in (T["b_sig"], T["b_ns"]) if k in uniq],
+                      [k for k in (T["b_sig"], T["b_ns"]) if k in uniq], fontsize=8.5, loc="lower right")
+            ax.set_xlim(-0.5, len(labels) - 0.5)
+            ax.set_ylim(min(lo.min() * 1.25, -1), max(hi.max(), 0) + 2)
+            ax.set_ylabel(T["b_ylab"])
+
+            # C. 정상일 분포보다 확실히 줄어든 이벤트 비율
+            ax = axes[2]
+            sd = bt["sig_decrease_rate"] * 100
+            ax.bar(x, sd, 0.5, color=ev_col)
+            ax.axhline(5, color=PAL["text"], lw=1.2, ls="--", label=T["c_ref"])
+            ax.legend(fontsize=8.5, loc="upper right")
+            for xi, v in enumerate(sd):
+                ax.text(xi, v + 0.6, f"{v:.0f}%", ha="center", va="bottom", fontsize=8.5, color=PAL["text"])
+            ax.set_ylim(0, sd.max() * 1.2)
+            ax.set_ylabel(T["c_ylab"])
+
+            for ax, key in zip(axes, ["a_title", "b_title", "c_title"]):
+                ax.set_xticks(x, ticks, fontsize=8.5)
+                ax.set_title(T[key], fontsize=11, loc="left", color=PAL["text"])
+                ax.grid(axis="x", visible=False)
+                ax.set_axisbelow(True)
+            fig.suptitle(T["suptitle"], fontsize=12.5, x=0.01, ha="left", color=PAL["text"])
+            fig.text(0.01, -0.06, T["note"], fontsize=8, color=PAL["text2"], ha="left", va="top")
+            fig.tight_layout()
+            fig.savefig(Fd / T["out"]); plt.close(fig)
+
+
 def stage_plot(cfg, P):
     plt = setup_mpl()
     import matplotlib.colors as mcolors
@@ -1066,8 +1305,12 @@ def stage_plot(cfg, P):
     labels = [l for l in LABEL_COLOR if l in set(main["label"])]
 
     # fig01 학습 곡선
-    cur = pd.read_csv(R / "training_curves.csv")
-    if not cur.empty:
+    # 학습 곡선은 train 단계에서만 생긴다. 저장된 모델로 predict부터 다시 돌린 경우엔 없을 수 있다.
+    cur_f = R / "training_curves.csv"
+    cur = pd.read_csv(cur_f) if cur_f.exists() else pd.DataFrame()
+    if cur.empty:
+        log("training_curves.csv 없음 -> fig01(학습 곡선) 건너뜀")
+    else:
         fig, ax = plt.subplots(figsize=(7, 4))
         for i, (seed, g) in enumerate(cur.groupby("seed")):
             for kind, ls in [("train", "-"), ("valid", "--")]:
@@ -1240,30 +1483,39 @@ def stage_plot(cfg, P):
         ax.legend(fontsize=8)
         fig.savefig(Fd / "fig08_pre_post_covid.png"); plt.close(fig)
 
-    # fig09 이벤트 vs 짝지은 정상일: 충격 판정 비율, 오차율 대비 누적 차이
-    bt = pd.read_csv(R / "event_summary_by_type.csv").set_index("label").reindex(labels)
-    if "match_false_shock_mean" in bt:
-        fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-        x = np.arange(len(labels))
-        axes[0].bar(x - 0.2, bt["shock_rate_matched"], 0.4, color=[LABEL_COLOR[l] for l in labels], label="이벤트")
-        axes[0].bar(x + 0.2, bt["match_false_shock_mean"], 0.4, color=PAL["text2"], alpha=0.5,
-                    label="짝지은 정상일 (같은 시기·역·길이)")
-        for xi, (a, b) in enumerate(zip(bt["shock_rate_matched"], bt["match_false_shock_mean"])):
-            axes[0].text(xi - 0.2, a, f"{a:.0%}", ha="center", va="bottom", fontsize=8)
-            axes[0].text(xi + 0.2, b, f"{b:.0%}", ha="center", va="bottom", fontsize=8, color=PAL["text2"])
-        axes[0].set_xticks(x, labels, fontsize=9)
-        axes[0].set_title("'충격' 판정 비율: 이벤트 vs 정상일", fontsize=10, loc="left")
-        axes[0].legend(fontsize=8)
-        axes[1].bar(x - 0.2, bt["cum_pct_mean"].abs() * 100, 0.4, color=[LABEL_COLOR[l] for l in labels],
-                    label="|이벤트 누적 차이 평균|")
-        axes[1].bar(x + 0.2, bt["match_wape_mean"] * 100, 0.4, color=PAL["text2"], alpha=0.5,
-                    label="짝지은 정상일 오차율 (WAPE)")
-        axes[1].set_xticks(x, labels, fontsize=9)
-        axes[1].set_ylabel("%")
-        axes[1].set_title("효과 크기 vs 같은 상황의 모델 오차 (회색이 더 크면 구분 어려움)", fontsize=10, loc="left")
-        axes[1].legend(fontsize=8)
+    # fig09 이벤트 vs 짝지은 정상일 (한국어판 + 발표용 영어판)
+    plot_fig09(plt, R, Fd, labels)
+
+    # fig10 2025 test: 정상일 성능 train/2024/2025 비교 + 2025 이벤트 vs 2025 정상일
+    tf = R / f"event_summary{TEST_SFX}.csv"
+    if tf.exists():
+        acc_all = pd.read_csv(R / f"placebo_accuracy{TEST_SFX}.csv")
+        bt = pd.read_csv(tf)
+        tl = [l for l in LABEL_COLOR if l in set(bt["label"])]
+        bt = bt.set_index("label").reindex(tl)
+        names = acc_all["split"].map({"train": "train", "validation": "2024", "test": "2025"}).values
+        fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+        x = np.arange(len(acc_all))
+        for ax, (col, title) in zip(axes[:2], [("wape_day1", "정상일 하루 오차율 (WAPE)"),
+                                              ("false_shock_rate", "정상일 '충격' 오판 비율")]):
+            ax.bar(x, acc_all[col] * 100, color=[PAL["blue"], PAL["blue"], PAL["orange"]][:len(x)], width=0.55)
+            for xi, v in zip(x, acc_all[col]):
+                ax.text(xi, v * 100, f"{v:.1%}", ha="center", va="bottom", fontsize=9)
+            ax.set_xticks(x, names)
+            ax.set_ylabel("%")
+            ax.set_title(title, fontsize=10, loc="left")
+        xx = np.arange(len(tl))
+        axes[2].bar(xx - 0.2, bt["shock_rate"], 0.4, color=[LABEL_COLOR[l] for l in tl], label="2025 이벤트")
+        axes[2].bar(xx + 0.2, bt["match_false_shock_mean"], 0.4, color=PAL["text2"], alpha=0.5,
+                    label="짝지은 2025 정상일")
+        for xi, (a, b, n) in enumerate(zip(bt["shock_rate"], bt["match_false_shock_mean"], bt["n_station_events"])):
+            axes[2].text(xi - 0.2, a, f"{a:.0%} (n={int(n)})", ha="center", va="bottom", fontsize=7)
+        axes[2].set_xticks(xx, tl, fontsize=8)
+        axes[2].set_title("2025 '충격' 판정 비율: 이벤트 vs 정상일", fontsize=10, loc="left")
+        axes[2].legend(fontsize=8)
+        fig.suptitle("2025 test: 모델이 처음 보는 해에서의 기준선 성능과 충격", fontsize=11)
         fig.tight_layout()
-        fig.savefig(Fd / "fig09_matched_placebo.png"); plt.close(fig)
+        fig.savefig(Fd / "fig10_test2025.png"); plt.close(fig)
     log(f"plots saved to {Fd}")
 
 
@@ -1272,11 +1524,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all", choices=["prep", "train", "predict", "evaluate", "plot", "all"])
     ap.add_argument("--quick", action="store_true", help="6개 역·짧은 학습으로 코드 점검")
-    ap.add_argument("--use-test", action="store_true", help="2025 test 이벤트도 예측 (마지막에 한 번만)")
+    ap.add_argument("--use-test", action="store_true",
+                    help="--stage predict와 함께: 2025 창(이벤트·직전·정상일)만 예측 (마지막에 한 번만)")
     ap.add_argument("--seeds", type=int, nargs="+", default=None)
     ap.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--accelerator", default="auto", help="auto / gpu / cpu")
     a = ap.parse_args()
+    if a.use_test and a.stage != "predict":
+        ap.error("--use-test는 --stage predict와만 쓴다 (2025 창만 예측). evaluate·plot은 --use-test 없이 돌리면 "
+                 "2025 예측 파일이 있을 때 자동으로 2025 결과도 낸다.")
 
     cfg = dict(DEFAULT_CFG)
     if a.quick:

@@ -70,7 +70,7 @@ TiDE가 **"극한기후가 없었다면 이용객이 몇 명이었을지"**(반�
 | 이벤트마다 짝지은 정상일: 같은 역(20개 미만이면 같은 역 유형), 연중 ±30일, 같은 길이 | 전체 평균 대신 "이 이벤트와 같은 상황에서 모델이 얼마나 틀리는가"(위양성률, WAPE, 누적 차이 분포의 p값)와 비교 |
 | 이벤트 직전 7일 적합도: 이벤트 시작 7일 전에서 예측해 직전 7일과 비교 | 직전에도 기준선이 어긋난 이벤트는 충격 추정을 믿기 어려움 |
 | 주 분석 제외: 코로나 등 가리기 기간이 입력·예측에 걸린 이벤트, 설·추석 ±2일과 겹친 이벤트 | 기준선이 불안정하거나 명절 효과와 섞임. 이전 이벤트가 입력에 있거나 다른 종류 이벤트와 겹치면 표시만 함 |
-| 2025 test는 `--use-test`로 한 번만, `results/tide/test2025_run_info.json`이 있으면 막힘 | 07번 노트북과 같은 규칙 |
+| 2025 test: `--stage predict --use-test`로 2025 창(이벤트·직전 7일·정상일 역 × 월 3개)만 예측해 `*_test2025` 파일로 따로 저장. 예측이 모두 저장된 뒤 `test2025_run_info.json`(판정 기준 기록)이 생기고, 있으면 재예측을 막음. evaluate·plot은 다시 돌려도 됨 | 07번 노트북과 같은 "한 번만" 규칙. 2025 정상일로 처음 보는 해의 성능을 재고, 2025 이벤트는 2025 정상일과 짝지어 비교(train·2024 짝은 `tv_` 열로 참고) |
 
 ### 충격·회복 지표 (이벤트마다)
 - **충격 있음**: 실제값이 95% 구간 아래로 2시간대 연속
@@ -83,6 +83,13 @@ TiDE가 **"극한기후가 없었다면 이용객이 몇 명이었을지"**(반�
 - `results/tide/`: `summary.txt`, `event_metrics.csv`(이벤트별), `event_summary_by_type/group/period.csv`, `recovery_sensitivity.csv`, `timebin_profile.csv`, `placebo_accuracy*.csv`(전체·역 유형별·월별), `placebo_false_shock_by_length.csv`, `pre_event_list.csv`. `event_metrics.csv`에는 이벤트별 `match_*`(짝지은 정상일)·`pre_*`(직전 적합도) 열이 있고, 이벤트 구간의 wape·coverage 열은 없음(이벤트 구간의 차이는 효과라서 모델 오차가 아님), `training_curves.csv`, 팀 공통 형식 `tide_event_predictions.csv.gz`(station, event_id, date, time_bin, y, yhat, lo/hi 80·95)
 - `figures/tide/`: 학습 곡선, placebo 점검, 대표 이벤트, 평균 경로(정상일 부트스트랩 띠), 유형 × 시간대 히트맵, 역 유형별 충격, 회복 시간·m 민감도, 코로나 전/후, 이벤트 vs 짝지은 정상일 — 9개
 - `models/tide/seed*/` (git 제외)
+
+### 역 특성 분석 (`scripts/tide_station_analysis.py`)
+evaluate 결과만 읽어서 계산합니다(모델·GPU 필요 없음). `python scripts/tide_station_analysis.py`
+- 역별 충격 비율·누적 차이를 고용·주거·상업·여가 점수(`results/station_scores_53.csv`)로 회귀. 가중 최소제곱(가중치 = 역의 이벤트 수), HC3. 모형 3개: 점수만 / + 예측구간 폭 / + 평균 승객(로그)
+  - 업무지구 역은 예측구간이 넓어 '충격' 판정이 덜 나오고(구간 폭과 고용 점수 상관 0.63), 점수가 높은 역은 큰 역이라(평균 승객과 상관 0.6~0.8) 두 통제 모형을 같이 봅니다
+- 역 유형 × 시간대(새벽·출근·낮·퇴근·저녁) × 평일/주말의 이벤트 구간 차이, cluster bootstrap 95% CI
+- 출력: `results/tide/station_regression.csv`, `station_effects.csv`, `timeofday_by_group.csv`, `station_analysis_summary.txt`, `figures/tide/fig11_station_regression.png`, `fig12_timeofday_by_group.png`
 
 ### 실행
 ```bash
